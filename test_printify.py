@@ -271,8 +271,38 @@ print("\n=== STOREFRONT ===")
 page = c.get("/swag/product/j763").get_data(as_text=True)
 check("product page renders a Printify item with its Printify preview",
       "j763__" in page and ".jpg" in page, True)
-check("swag store lists the new line", all(x in c.get("/swag").get_data(as_text=True)
-                                           for x in ("MMS Stretch Golf Polo", "MMS Duck Cloth Work Jacket")), True)
+check("the store lists the new line (under its categories)",
+      all(x in c.get("/swag/c/" + slug).get_data(as_text=True)
+          for slug, x in (("polos", "MMS Stretch Golf Polo"), ("outerwear", "MMS Duck Cloth Work Jacket"))), True)
+
+print("\n=== SHOP BY CATEGORY (tiles -> filtered category -> product) ===")
+import re as _re
+land = c.get("/swag").get_data(as_text=True)
+cats = app._store_cats()
+check("landing shows a tile per category, and no wall of every product",
+      (all(('href="/swag/c/%s"' % x["slug"]) in land for x in cats), 'id="grid"' in land), (True, False))
+check("every published item belongs to exactly one store category",
+      [s_["id"] for s_ in app._published() if s_.get("category") not in app.STORE_CAT_OF], [])
+wrong = []
+for x in cats:
+    r = c.get("/swag/c/" + x["slug"])
+    ids = [it["id"] for it in json.loads(_re.search(r"const ITEMS = (\[.*?\]);\n", r.get_data(as_text=True)).group(1))]
+    if r.status_code != 200 or len(ids) != x["count"] or any(
+            app.STORE_CAT_OF.get(app.SWAG_BY_ID[i]["category"]) != x["slug"] for i in ids):
+        wrong.append(x["slug"])
+check("each category page lists exactly its own items", wrong, [])
+check("'all items' lists everything; an unknown category is a 404",
+      (c.get("/swag/c/all").status_code, c.get("/swag/c/nope").status_code), (200, 404))
+fams = {k for k, _l, _h in branding.FAMILIES}
+check("every colour of every item lands in a colour family the filter knows",
+      [(s_["id"], col) for s_ in app._published() for col in s_.get("colors", [])
+       if s_.get("color_family", {}).get(col) not in fams], [])
+check("two-tone colours file under the garment body ('Red/Light Stone' is red)",
+      branding.colour_family("Red/Light Stone", "#dacbad"), "red")
+pdp = c.get("/swag/product/j763?color=Duck%20Brown").get_data(as_text=True)
+check("product page keeps the category tabs (its category active) and links back to it",
+      ('class="stab on" href="/swag/c/outerwear"' in pdp, 'href="/swag/c/outerwear">Outerwear &amp; Layers</a>' in pdp),
+      (True, True))
 
 print("\n=== PERSONAL CARD NEVER BECOMES A FREE ORDER ON MMS ===")
 config.PRINTIFY_MODE = "live"

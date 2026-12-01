@@ -46,6 +46,20 @@ DATA_DIR=/tmp/p MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_prin
 powershell -ExecutionPolicy Bypass -File tools/test_set_hire_dates.ps1                     # hire-date loader
 ```
 
+### Swag store: shop by category (Jayce, 2026-12-01)
+- `/swag` = big category tiles (same family as the hub's front-page tiles), grouped Apparel / Promo swag;
+  each tile previews up to 3 real products (`app.STORE_CATS` = slug, title, group, catalog categories, blurb,
+  preferred preview items; `_store_cats()` builds them from what's published). Crew Favorites below.
+- `/swag/c/<slug>` (and `/swag/c/all`) = that category with a LEFT filter panel (size, colour family, price
+  range, embroidered/printed, women's vs men's/unisex) + sort; a drawer on phones. Filters live in the query
+  string, so Back from a product restores them. A size filter only matches sizes that exist in a matching
+  colour (`sizes_by_color`). With a colour filter on, cards show that colour's preview and link to
+  `/swag/product/<id>?color=...`, which opens the product in that colour.
+- `templates/_store_tabs.html` = category tabs pinned under the site header on the landing, category and
+  product pages (jump anywhere without Back). Every published item must map to a store category — tested.
+- Colour families: `branding.colour_family(name, hex)` — the NAME decides (body part before "/"), hex is
+  the fallback. Add new vendor colour words to `_FAMILY_WORDS` if one lands in the wrong family.
+
 ### Printify apparel (built 2026-12-01) — `printify.py`, `gen_printify.py`, `test_printify.py`
 - **One Printify product per catalog item, with the MMS logo baked in per colour.** Catalog
   `fulfillment:"printify"`, `printify:{blueprint_id, print_provider_id (217 = Fulfill Engine), product_id,

@@ -1,19 +1,36 @@
 {% extends "base.html" %}
 {% block title %}Swag & Apparel - MMS{% endblock %}
 {% block content %}
+{% include "_store_tabs.html" %}
+{% set arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' %}
 <div class="wrap">
   <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><span>Swag &amp; Apparel</span></nav>
-    <h2>Swag &amp; Apparel</h2><span class="sub">MMS-branded apparel and event gear &mdash; preview exactly what you&rsquo;ll get</span></div></div>
+    <h2>Swag &amp; Apparel</h2><span class="sub">Pick a category. Every item is made to order with the MMS logo, and you see exactly how it will look before you order.</span></div></div>
 
   {% include "_rules_callout.html" %}
 
-  <!-- shop by category -->
-  <div class="section"><div class="eyebrow2">Shop by category</div><h2 class="h">What are you looking for?</h2>
-    <div class="catrow">
-      <div class="catcard ap" onclick="goShop('Apparel','all')"><div class="ci">&#128084;</div><div><h4>Apparel</h4><p>Polos, tees, outerwear, sweatshirts &amp; headwear</p></div><span class="arrow">&rarr;</span></div>
-      <div class="catcard sw" onclick="goShop('Swag','all')"><div class="ci">&#127873;</div><div><h4>Promo Swag</h4><p>Branded drinkware &amp; bags</p></div><span class="arrow">&rarr;</span></div>
+  {% for grp, label, note in [('Apparel', 'Apparel', 'Wear it'), ('Swag', 'Promo swag', 'Hand it out')] %}
+  <section class="stsec">
+    <div class="eyebrow2">{{ note }}</div><h2 class="h">{{ label }}</h2>
+    <div class="ctiles">
+      {% for c in cats if c.group == grp %}
+      <a class="tile ctile" href="/swag/c/{{ c.slug }}">
+        <div class="cap collage n{{ c.covers|length }}">
+          {% for x in c.covers %}<img src="{{ x.img }}" alt="{{ x.name }}" loading="lazy">{% endfor %}
+          <span class="rib">{{ c.count }} style{{ '' if c.count == 1 else 's' }}</span>
+        </div>
+        <div class="body"><h3>{{ c.title }}</h3>
+          <p>{{ c.blurb }}</p>
+          <div class="meta"><span>From ${{ '%.2f'|format(c.price_from) }}</span>
+            {% if c.embroidered %}<span>Embroidered options</span>{% endif %}
+            {% if c.womens %}<span>Women&rsquo;s fits</span>{% endif %}</div>
+          <span class="arrowlink">Shop {{ c.title|lower }} {{ arrow|safe }}</span></div>
+      </a>
+      {% endfor %}
     </div>
-  </div>
+  </section>
+  {% endfor %}
+  <p class="browseall"><a href="/swag/c/all">Browse all {{ total }} items with filters {{ arrow|safe }}</a></p>
 
   <!-- Crew favorites: ranked by what's actually been ordered, falling back to
        most-viewed while order volume is low (see popularity.py) -->
@@ -30,65 +47,11 @@
     </div>
     <div class="spot-dots"></div>
   </div>
-
-  <!-- full catalog -->
-  <div class="section" id="allitems"><div class="eyebrow2">Full catalog</div><h2 class="h" id="allTitle">All items</h2>
-    <div class="filterbar">
-      <div class="filterrow"><span class="lab">Shop</span>
-        <button class="chip gold on" data-g="all" onclick="setG('all',this)">Everything</button>
-        <button class="chip" data-g="Apparel" onclick="setG('Apparel',this)">Apparel</button>
-        <button class="chip" data-g="Swag" onclick="setG('Swag',this)">Promo Swag</button></div>
-      <div class="filterrow" id="catRow"><span class="lab">Category</span></div>
-    </div>
-    <div class="pgrid" id="grid"></div>
-  </div>
 </div>
 {% endblock %}
 {% block scripts %}
-<style>
-  a.card2{text-decoration:none;color:inherit;cursor:pointer}
-  .swcolors{position:static;display:flex;gap:5px;margin:9px 0 2px;flex-wrap:wrap}
-  .swcolors .swdot{position:static;width:15px;height:15px;border-radius:50%;border:1px solid rgba(0,0,0,.18);display:inline-block}
-  .viewbtn{margin-top:auto;color:var(--navy);font-weight:800;font-size:12.5px;padding-top:10px}
-  a.card2:hover .viewbtn{color:#c8102e}
-</style>
 <script>
-const SWAG = {{ swag_json|safe }};
 const FAVS = {{ favs_json|safe if favs_json else '[]' }};
-let G='all', C='all';
-function imgFallback(img,ic){ const p=img.parentNode; if(p){ p.classList.add('icon'); p.innerHTML=icon(ic); } }
-function cardHTML(it){
-  const thumb = it.image
-    ? '<div class="thumb"><img src="'+it.image+'" alt="'+it.name+'" loading="lazy" onerror="imgFallback(this,\''+it.icon+'\')"></div>'
-    : '<div class="thumb icon">'+icon(it.icon)+'</div>';
-  const dots=(it.colors||[]).slice(0,6).map(c=>'<span class="swdot" title="'+c+'" style="background:'+((it.color_hex&&it.color_hex[c])||'#8a9299')+'"></span>').join('');
-  return '<a class="card2" href="/swag/product/'+it.id+'">'+thumb+
-    '<div class="m"><div class="badges"><span class="bdg cat">'+it.category+'</span><span class="bdg type">'+it.group+'</span></div>'+
-    '<div class="nm">'+it.name+'</div><div class="price">$'+it.price.toFixed(2)+' each'+
-      '<span style="display:block;font-weight:600;color:var(--muted);font-size:11.5px;margin-top:2px">'+
-      'shipping calculated at checkout</span></div>'+
-    '<div class="swcolors">'+dots+'</div>'+
-    '<div class="viewbtn">View &amp; customize &rarr;</div></div></a>';
-}
-function cats(){ const s=SWAG.filter(i=>G==='all'||i.group===G); return [...new Set(s.map(i=>i.category))]; }
-function renderCats(){
-  const row=document.getElementById('catRow'); row.querySelectorAll('.chip').forEach(c=>c.remove());
-  const mk=(v,label)=>{ const b=document.createElement('button'); b.className='chip'+(C===v?' on':''); b.textContent=label;
-    b.onclick=()=>{C=v; renderCats(); render();}; row.appendChild(b); };
-  mk('all','All'); cats().forEach(c=>mk(c,c));
-}
-function setG(g,el){ G=g; C='all'; el.parentNode.querySelectorAll('[data-g]').forEach(b=>b.classList.remove('on')); el.classList.add('on'); renderCats(); render(); }
-function render(){
-  const g=document.getElementById('grid');
-  const items=SWAG.filter(it=>(G==='all'||it.group===G)&&(C==='all'||it.category===C));
-  document.getElementById('allTitle').textContent = (G==='all'?'All items':G)+(C==='all'?'':' · '+C)+' ('+items.length+')';
-  g.innerHTML = items.length? items.map(cardHTML).join('') : '<div class="noresult">No items match.</div>';
-}
-function goShop(g,c){ G=g;C=c;
-  document.querySelectorAll('[data-g]').forEach(b=>b.classList.toggle('on',b.dataset.g===g));
-  renderCats(); render();
-  document.getElementById('allitems').scrollIntoView({behavior:'smooth'});
-}
 function favSlide(it){
   const dots=(it.colors||[]).slice(0,7).map(c=>'<span style="width:15px;height:15px;border-radius:50%;display:inline-block;'+
     'border:1px solid rgba(255,255,255,.35);background:'+((it.color_hex&&it.color_hex[c])||'#8a9299')+'" title="'+c+'"></span>').join(' ');
@@ -103,5 +66,4 @@ function favSlide(it){
     '</div></div>';
 }
 mountSpotlight('favSpot', FAVS.map(favSlide), {interval:4500});
-renderCats(); render();
 </script>{% endblock %}

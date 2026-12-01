@@ -39,6 +39,7 @@ for _s in SWAG:
     _s["logo_by_color"] = {c: branding.item_logo_options(_s, c) for c in _cols}
     _s["logo_default"] = {c: branding.item_logo_options(_s, c)[0] for c in _cols}
     _s["color_hex"] = {c: branding.item_hex(_s, c) for c in _cols}
+    _s["color_family"] = {c: branding.colour_family(c, _s["color_hex"][c]) for c in _cols}
     _iv = {}
     for _c in _cols:
         _m = {}
@@ -792,16 +793,96 @@ def documents_cart():
 def flyers_redirect():
     return documents()
 
+# ---------------- swag store: shop by category (Jayce 2026-12-01) ----------------
+# The store opens on large category tiles (like the hub's front page); a tile opens
+# that category with filters on the left; category tabs stay at the top of every
+# store page. slug, title, group, catalog categories, blurb, preferred preview items.
+STORE_CATS = [
+    ("polos", "Polos", "Apparel", ["Polos"],
+     "Golf-style stretch polos with a short placket, a women's fit, and a tough snag-proof work polo.",
+     ["mm1014", "cs418", "mm1015"]),
+    ("shirts", "Shirts", "Apparel", ["Shirts"],
+     "Wrinkle-resistant button-downs and lightweight UV shirts for customer visits.", ["s608", "lw960"]),
+    ("outerwear", "Outerwear & Layers", "Apparel", ["Outerwear"],
+     "Duck cloth workwear, soft shells, stretch quarter-zips and a quilted jacket.", ["j763", "st850", "mm7200"]),
+    ("sweatshirts", "Sweatshirts & Hoodies", "Apparel", ["Sweatshirts"],
+     "Heavyweight Tough Fleece, a quarter-zip job shirt and a thermal-lined zip hoodie.",
+     ["csf630", "cs620", "csf635"]),
+    ("tees", "Tees", "Apparel", ["T-Shirts"],
+     "Everyday tees and a heavyweight long sleeve pocket tee.", ["aa9410", "ap3", "ap16"]),
+    ("hats", "Hats", "Apparel", ["Headwear"],
+     "The Richardson 112 trucker, caps and a knit beanie.", ["ap10", "ap21", "ap11"]),
+    ("drinkware", "Drinkware", "Swag", ["Drinkware"],
+     "Insulated tumblers, bottles and a pint glass.", ["ev4", "ev18", "ev15"]),
+    ("office", "Office & Bags", "Swag", ["Office", "Bags"],
+     "A backpack, hardcover journal and mouse pad.", ["ev16", "ev7", "ev8"]),
+    ("giveaways", "Event Giveaways", "Swag", ["Giveaways", "Events"],
+     "Stickers, koozies, magnets, pins and more for trade shows.", ["ev1", "ev2", "ev9"]),
+]
+STORE_CAT_OF = {c: slug for slug, _t, _g, cats, _b, _p in STORE_CATS for c in cats}
+
+
+def _published():
+    return [s for s in SWAG if s.get("published")]
+
+
+def _store_cats():
+    """The category tiles/tabs, built from what's actually published."""
+    pub, out = _published(), []
+    for slug, title, group, cats, blurb, prefer in STORE_CATS:
+        items = [s for s in pub if s.get("category") in cats]
+        if not items:
+            continue
+        by = {s["id"]: s for s in items}
+        covers = [by[i] for i in prefer if i in by] + [s for s in items if s["id"] not in prefer]
+        out.append({"slug": slug, "title": title, "group": group, "blurb": blurb, "count": len(items),
+                    "price_from": min(s["price"] for s in items),
+                    "covers": [{"img": c["image"], "name": c["name"]} for c in covers[:3]],
+                    "embroidered": any(s.get("decoration") == "embroidery" for s in items),
+                    "womens": any("women" in s["name"].lower() for s in items)})
+    return out
+
+
+def _card(s):
+    """What a category card + its filters need (keeps the page payload small)."""
+    keys = ("id", "name", "category", "group", "price", "image", "colors", "color_hex", "color_family",
+            "sizes", "sizes_by_color", "decoration", "img_variants", "logo_default", "price_by_size")
+    return {k: s.get(k) for k in keys if s.get(k) is not None}
+
+
 @app.route("/swag")
 @auth.login_required
 def swag():
-    published = [s for s in SWAG if s.get("published")]
+    published = _published()
     # Crew Favorites: most-ordered first, falling back to most-viewed while
     # order volume is low (popularity.rank), topped up with these defaults.
-    favs = popularity.rank(published, limit=5,
-                           fallback_ids=("ap3", "ap1", "ap10", "ev4", "ap8"))
-    return render_template("swag.html", swag_json=json.dumps(published),
+    favs = popularity.rank(published, limit=6,
+                           fallback_ids=("mm1014", "csf630", "ap10", "j763", "ev4", "st850"))
+    return render_template("swag.html", cats=_store_cats(), total=len(published), active_cat=None,
                            favs_json=json.dumps(favs), show_cart=True)
+
+
+@app.route("/swag/c/<slug>")
+@auth.login_required
+def swag_category(slug):
+    cats = _store_cats()
+    published = _published()
+    if slug == "all":
+        cat = {"slug": "all", "title": "All items", "group": "",
+               "blurb": "Everything in the store, apparel and promo swag."}
+        items = published
+    else:
+        cat = next((c for c in cats if c["slug"] == slug), None)
+        if not cat:
+            abort(404)
+        items = [s for s in published if STORE_CAT_OF.get(s.get("category")) == slug]
+    ranked = popularity.rank(items, limit=len(items))          # "Most popular" sort order
+    order = {s["id"]: n for n, s in enumerate(ranked)}
+    cards = [dict(_card(s), rank=order.get(s["id"], 999)) for s in items]
+    return render_template("swag_category.html", cats=cats, cat=cat, active_cat=slug, total=len(published),
+                           items_json=json.dumps(cards), families_json=json.dumps(branding.FAMILIES),
+                           show_cart=True)
+
 
 @app.route("/swag/product/<pid>")
 @auth.login_required
@@ -810,7 +891,11 @@ def swag_product(pid):
     if not it or not it.get("published"):
         abort(404)
     popularity.view(pid)                       # drives the Crew Favorites ranking
-    return render_template("product.html", item=it, item_json=json.dumps(it), show_cart=True)
+    cats = _store_cats()
+    slug = STORE_CAT_OF.get(it.get("category"))
+    cat = next((c for c in cats if c["slug"] == slug), None)
+    return render_template("product.html", item=it, item_json=json.dumps(it), show_cart=True,
+                           cats=cats, cat=cat, active_cat=slug, total=len(_published()))
 
 @app.route("/cart")
 @auth.login_required

@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}{{ cat.title }} - MMS Swag & Apparel{% endblock %}
+{% block content %}
+{% include "_store_tabs.html" %}
+<div class="wrap">
+  <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><a href="/swag">Swag &amp; Apparel</a><span class="sep">/</span><span>{{ cat.title }}</span></nav>
+    <h2>{{ cat.title }}</h2><span class="sub">{{ cat.blurb }}</span></div></div>
+
+  <div class="shop">
+    <aside class="fpanel" id="fpanel" aria-label="Filters">
+      <div class="fhead">
+        <b>Filter</b>
+        <button type="button" class="fclear" id="fclear">Clear all</button>
+        <button type="button" class="fclose" id="fclose" aria-label="Close filters">&times;</button>
+      </div>
+      <div id="fgroups"></div>
+      <button type="button" class="btn full fshow" id="fshow">Show results</button>
+    </aside>
+
+    <div class="results">
+      <div class="rbar">
+        <button type="button" class="fopen" id="fopen" aria-controls="fpanel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+          Filters <span class="fbadge" id="fbadge" hidden></span></button>
+        <span class="rcount" id="rcount" aria-live="polite"></span>
+        <label class="sortl" for="sort">Sort
+          <select id="sort">
+            <option value="popular">Most popular</option>
+            <option value="price-asc">Price: low to high</option>
+            <option value="price-desc">Price: high to low</option>
+            <option value="name">Name: A to Z</option>
+          </select></label>
+      </div>
+      <div class="achips" id="achips"></div>
+      <div class="pgrid" id="grid"></div>
+    </div>
+  </div>
+</div>
+<div class="fscrim" id="fscrim"></div>
+{% endblock %}
+{% block scripts %}
+<style>
+  a.card2{text-decoration:none;color:inherit;cursor:pointer}
+  .swcolors{position:static;display:flex;gap:5px;margin:9px 0 2px;flex-wrap:wrap}
+  .swcolors .swdot{position:static;width:15px;height:15px;border-radius:50%;border:1px solid rgba(0,0,0,.18);display:inline-block}
+  .swcolors .more{font-size:11px;font-weight:700;color:var(--muted);align-self:center}
+  .viewbtn{margin-top:auto;color:var(--navy);font-weight:800;font-size:12.5px;padding-top:10px}
+  a.card2:hover .viewbtn{color:#c8102e}
+</style>
+<script>
+const ITEMS = {{ items_json|safe }};
+const FAMILIES = {{ families_json|safe }};            // [key, label, swatch]
+const SIZE_ORDER = ["XS","S","M","L","XL","2XL","XXL","3XL","XXXL","4XL","5XL","6XL","LT","XLT","2XLT","3XLT","4XLT","OSFA"];
+const PRICES = [["u25","Under $25",0,25],["25","$25 to $50",25,50],["50","$50 to $75",50,75],["75","$75 and up",75,1e9]];
+const DECO = [["embroidery","Embroidered"],["print","Printed"]];
+const FITS = [["womens","Women's"],["mens","Men's & unisex"]];
+const F = {size:new Set(), color:new Set(), price:new Set(), deco:new Set(), fit:new Set()};
+let SORT = 'popular';
+const $ = id => document.getElementById(id);
+const esc = t => String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---- what each item offers ----
+const isApparel = it => it.group === 'Apparel';
+const fitOf = it => /women/i.test(it.name) ? 'womens' : 'mens';
+const decoOf = it => it.decoration === 'embroidery' ? 'embroidery' : 'print';
+const priceOf = it => PRICES.find(p => it.price >= p[2] && it.price < p[3])[0];
+const sizesFor = (it, c) => (it.sizes_by_color && it.sizes_by_color[c]) || it.sizes || [];
+const famOf = (it, c) => (it.color_family || {})[c];
+function coloursIn(it){ // colours that pass the colour filter (all, when none is set)
+  return (it.colors || []).filter(c => !F.color.size || F.color.has(famOf(it, c)));
+}
+
+// ---- matching (skip one facet to count that facet's options) ----
+function matches(it, skip){
+  if (skip !== 'price' && F.price.size && !F.price.has(priceOf(it))) return false;
+  if (skip !== 'deco' && F.deco.size && !F.deco.has(decoOf(it))) return false;
+  if (skip !== 'fit' && F.fit.size && !(isApparel(it) && F.fit.has(fitOf(it)))) return false;
+  const cols = skip === 'color' ? (it.colors || []) : coloursIn(it);
+  if (it.colors && it.colors.length && !cols.length) return false;
+  if (skip !== 'size' && F.size.size) {           // a selected size must exist in a matching colour
+    const pool = cols.length ? cols : [null];
+    if (!pool.some(c => sizesFor(it, c).some(z => F.size.has(z)))) return false;
+  }
+  return true;
+}
+
+// ---- facets ----
+function facet(key, title, options, kind){
+  const opts = options.filter(o => o.total > 0);
+  if (opts.length < 2) return '';
+  const body = opts.map(o => {
+    const on = F[key].has(o.v), dis = !on && o.n === 0;
+    if (kind === 'chip') return '<button type="button" class="fchip'+(on?' on':'')+'" data-k="'+key+'" data-v="'+esc(o.v)+'"'+
+      (dis?' disabled':'')+' aria-pressed="'+on+'">'+esc(o.label)+'</button>';
+    return '<label class="fopt'+(dis?' dis':'')+'"><input type="checkbox" data-k="'+key+'" value="'+esc(o.v)+'"'+(on?' checked':'')+(dis?' disabled':'')+'>'+
+      (o.hex ? '<span class="fsw" style="background:'+o.hex+'"></span>' : '')+
+      '<span class="fl">'+esc(o.label)+'</span><span class="fn">'+o.n+'</span></label>';
+  }).join('');
+  return '<div class="fgroup"><h4>'+title+'</h4><div class="'+(kind==='chip'?'fchips':'fopts')+'">'+body+'</div></div>';
+}
+function count(key, test){ return ITEMS.filter(it => matches(it, key) && test(it)).length; }
+function totalWith(test){ return ITEMS.filter(test).length; }
+function renderFacets(){
+  const sizes = SIZE_ORDER.filter(z => ITEMS.some(it => (it.colors||[null]).some(c => sizesFor(it, c).includes(z))));
+  const html =
+    facet('size', 'Size', sizes.map(z => ({v:z, label:z, total:1,
+      n: count('size', it => coloursIn(it).concat(it.colors && it.colors.length ? [] : [null]).some(c => sizesFor(it, c).includes(z)))})), 'chip') +
+    facet('color', 'Colour', FAMILIES.map(([k, l, hex]) => ({v:k, label:l, hex,
+      total: totalWith(it => (it.colors||[]).some(c => famOf(it, c) === k)),
+      n: count('color', it => (it.colors||[]).some(c => famOf(it, c) === k))})), 'check') +
+    facet('price', 'Price per item', PRICES.map(([k, l]) => ({v:k, label:l,
+      total: totalWith(it => priceOf(it) === k), n: count('price', it => priceOf(it) === k)})), 'check') +
+    facet('deco', 'Logo', DECO.map(([k, l]) => ({v:k, label:l,
+      total: totalWith(it => decoOf(it) === k), n: count('deco', it => decoOf(it) === k)})), 'check') +
+    facet('fit', 'Fit', FITS.map(([k, l]) => ({v:k, label:l,
+      total: totalWith(it => isApparel(it) && fitOf(it) === k), n: count('fit', it => isApparel(it) && fitOf(it) === k)})), 'check');
+  $('fgroups').innerHTML = html || '<p class="fnone">Nothing to filter in this category.</p>';
+}
+
+// ---- results ----
+function card(it){
+  const cols = coloursIn(it), show = (F.color.size && cols.length) ? cols[0] : null;
+  const img = (show && it.img_variants && it.img_variants[show] && it.img_variants[show][(it.logo_default||{})[show]]) || it.image;
+  const order = cols.concat((it.colors||[]).filter(c => cols.indexOf(c) < 0));
+  const dots = order.slice(0, 8).map(c => '<span class="swdot" title="'+esc(c)+'" style="background:'+((it.color_hex||{})[c]||'#8a9299')+'"></span>').join('') +
+    (order.length > 8 ? '<span class="more">+'+(order.length - 8)+'</span>' : '');
+  const href = '/swag/product/' + it.id + (show ? '?color=' + encodeURIComponent(show) : '');
+  return '<a class="card2" href="'+href+'"><div class="thumb"><img src="'+img+'" alt="'+esc(it.name)+'" loading="lazy"></div>'+
+    '<div class="m"><div class="badges"><span class="bdg cat">'+esc(it.category)+'</span>'+
+      (isApparel(it) ? '<span class="bdg type">'+(decoOf(it)==='embroidery'?'Embroidered':'Printed')+'</span>' : '')+'</div>'+
+    '<div class="nm">'+esc(it.name)+'</div><div class="price">$'+it.price.toFixed(2)+' each'+
+      '<span style="display:block;font-weight:600;color:var(--muted);font-size:11.5px;margin-top:2px">shipping calculated at checkout</span></div>'+
+    '<div class="swcolors">'+dots+'</div><div class="viewbtn">View &amp; customize &rarr;</div></div></a>';
+}
+function activeChips(){
+  const lab = {size:z=>'Size '+z, color:k=>(FAMILIES.find(f=>f[0]===k)||[,k])[1], price:k=>PRICES.find(p=>p[0]===k)[1],
+               deco:k=>DECO.find(d=>d[0]===k)[1], fit:k=>FITS.find(f=>f[0]===k)[1]};
+  const chips = [];
+  Object.keys(F).forEach(k => F[k].forEach(v => chips.push('<button type="button" class="achip" data-k="'+k+'" data-v="'+esc(v)+'">'+esc(lab[k](v))+' <span aria-hidden="true">&times;</span><span class="vh">Remove filter</span></button>')));
+  $('achips').innerHTML = chips.join('');
+  const n = chips.length; $('fbadge').hidden = !n; $('fbadge').textContent = n;
+}
+function render(){
+  const list = ITEMS.filter(it => matches(it));
+  list.sort(SORT === 'price-asc' ? (a,b) => a.price - b.price : SORT === 'price-desc' ? (a,b) => b.price - a.price
+          : SORT === 'name' ? (a,b) => a.name.localeCompare(b.name) : (a,b) => a.rank - b.rank);
+  $('grid').innerHTML = list.length ? list.map(card).join('')
+    : '<div class="noresult">No items match these filters. <button type="button" class="linkbtn" onclick="clearAll()">Clear filters</button></div>';
+  $('rcount').textContent = list.length + ' of ' + ITEMS.length + ' item' + (ITEMS.length === 1 ? '' : 's');
+  $('fshow').textContent = 'Show ' + list.length + ' item' + (list.length === 1 ? '' : 's');
+  renderFacets(); activeChips(); saveUrl();
+}
+
+// ---- state <-> URL (so Back from a product returns to the same filtered view) ----
+function saveUrl(){
+  const q = new URLSearchParams();
+  Object.keys(F).forEach(k => { if (F[k].size) q.set(k, [...F[k]].join(',')); });
+  if (SORT !== 'popular') q.set('sort', SORT);
+  const s = q.toString();
+  history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
+}
+function loadUrl(){
+  const q = new URLSearchParams(location.search);
+  Object.keys(F).forEach(k => (q.get(k) || '').split(',').filter(Boolean).forEach(v => F[k].add(v)));
+  SORT = q.get('sort') || 'popular'; $('sort').value = SORT;
+}
+function clearAll(){ Object.keys(F).forEach(k => F[k].clear()); render(); }
+function toggle(k, v){ F[k].has(v) ? F[k].delete(v) : F[k].add(v); render(); }
+
+$('fgroups').addEventListener('click', e => { const b = e.target.closest('.fchip'); if (b && !b.disabled) toggle(b.dataset.k, b.dataset.v); });
+$('fgroups').addEventListener('change', e => { const i = e.target; if (i.dataset && i.dataset.k) toggle(i.dataset.k, i.value); });
+$('achips').addEventListener('click', e => { const b = e.target.closest('.achip'); if (b) toggle(b.dataset.k, b.dataset.v); });
+$('sort').addEventListener('change', e => { SORT = e.target.value; render(); });
+$('fclear').addEventListener('click', clearAll);
+// phones: the filter panel is a drawer
+const openF = on => { document.body.classList.toggle('fopen-on', on); if (on) $('fclose').focus(); };
+$('fopen').addEventListener('click', () => openF(true));
+['fclose', 'fshow', 'fscrim'].forEach(id => $(id).addEventListener('click', () => openF(false)));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') openF(false); });
+
+loadUrl(); render();
+</script>{% endblock %}

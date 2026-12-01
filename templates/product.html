@@ -27,8 +27,9 @@
   .addbtn{background:var(--navy);color:#fff;border:0;border-radius:10px;padding:13px 22px;font-weight:800;font-size:14px;cursor:pointer}
   .addbtn:hover{background:#16232f}
 </style>
+{% if cats %}{% include "_store_tabs.html" %}{% endif %}
 <div class="wrap">
-  <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><a href="/swag">Swag &amp; Apparel</a><span class="sep">/</span><span>{{ item.name }}</span></nav></div></div>
+  <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><a href="/swag">Swag &amp; Apparel</a><span class="sep">/</span>{% if cat %}<a href="/swag/c/{{ cat.slug }}">{{ cat.title }}</a><span class="sep">/</span>{% endif %}<span>{{ item.name }}</span></nav></div></div>
   <div class="pdp">
     <div class="pdp-media"><img id="mainImg" src="{{ item.image }}" alt="{{ item.name }}"></div>
     <div class="pdp-info">
@@ -53,7 +54,10 @@
 const IT = {{ item_json|safe }};
 const BRAND = {{ brand_logos|tojson }};
 function sizesFor(c){ return (IT.sizes_by_color && IT.sizes_by_color[c]) || IT.sizes || []; }
-const st = {color: IT.colors[0], logo: null, size: (sizesFor(IT.colors[0])[0]||''), qty: 1};
+// open in the colour the shopper filtered by (?color=...), else the first colour
+const _qc = new URLSearchParams(location.search).get('color');
+const _c0 = (IT.colors || []).indexOf(_qc) >= 0 ? _qc : IT.colors[0];
+const st = {color: _c0, logo: null, size: (sizesFor(_c0)[0]||''), qty: 1};
 st.logo = (IT.logo_default && IT.logo_default[st.color]) || (IT.logo_by_color[st.color]||[])[0];
 
 function imgFor(color, logo){

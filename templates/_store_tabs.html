@@ -1,0 +1,18 @@
+{# Category tabs at the top of every swag-store page (landing, category, product):
+   jump to any category, or back to all categories, without the Back button.
+   Needs: cats (app._store_cats()), active_cat (slug or None). #}
+<nav class="stabs" aria-label="Store categories"><div class="stabs-in">
+  <a class="stab{% if not active_cat %} on{% endif %}" href="/swag"{% if not active_cat %} aria-current="page"{% endif %}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>All categories</a>
+  {% for c in cats %}
+    {% if loop.index0 and c.group != cats[loop.index0 - 1].group %}<span class="stab-sep" aria-hidden="true"></span>{% endif %}
+    <a class="stab{% if active_cat == c.slug %} on{% endif %}" href="/swag/c/{{ c.slug }}"{% if active_cat == c.slug %} aria-current="page"{% endif %}>{{ c.title }}</a>
+  {% endfor %}
+  <a class="stab{% if active_cat == 'all' %} on{% endif %}" href="/swag/c/all"{% if active_cat == 'all' %} aria-current="page"{% endif %}>All items</a>
+</div></nav>
+<script>
+  // keep the active tab in view on phones, and pin the tabs just under the site header
+  (function(){ var t=document.querySelector('.stabs .stab.on'); if(t&&t.scrollIntoView) t.scrollIntoView({block:'nearest',inline:'center'});
+    function h(){ var b=document.querySelector('.topbar'); document.documentElement.style.setProperty('--hdr',(b?b.offsetHeight:0)+'px'); }
+    h(); window.addEventListener('resize',h); })();
+</script>

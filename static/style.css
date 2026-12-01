@@ -538,3 +538,100 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy);bo
 .shipopt .so-p{font-weight:800;color:var(--navy);font-size:14px;white-space:nowrap}
 
 .taxnote{margin:2px 0 0;text-align:right}
+
+/* ===================== swag store: shop by category (2026-12-01) ===================== */
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* category tabs: pinned under the site header on every store page */
+.stabs{position:sticky;top:var(--hdr,70px);z-index:30;background:rgba(255,255,255,.94);backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line)}
+.stabs-in{max-width:var(--max);margin:0 auto;padding:8px 28px;display:flex;align-items:center;gap:4px;overflow-x:auto;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.stabs-in::-webkit-scrollbar{display:none}
+.stab{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:8px 13px;border-radius:999px;font-weight:700;font-size:13px;
+  color:var(--ink-2);transition:background .15s,color .15s}
+.stab svg{width:15px;height:15px}
+.stab:hover{background:var(--navy-50);color:var(--navy)}
+.stab.on{background:var(--navy);color:#fff}
+.stab:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+.stab-sep{flex:none;width:1px;height:22px;background:var(--line-2);margin:0 6px}
+/* landing: big category tiles, same family as the hub's front-page tiles */
+.stsec{margin:40px auto 8px}
+.ctiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+/* up to three product previews, each its own rounded square, same size in every tile,
+   so Printify (white) and Printful (light grey) photo backgrounds both look intentional */
+.ctile .cap.collage{aspect-ratio:auto;display:flex;justify-content:center;align-items:center;gap:10px;
+  padding:42px 14px 14px;background:var(--navy-50)}
+.ctile .cap.collage img{flex:0 1 calc((100% - 20px) / 3);min-width:0;width:auto;height:auto;aspect-ratio:1/1;
+  object-fit:cover;border-radius:12px;background:#fff;box-shadow:0 1px 2px rgba(20,31,41,.08)}
+.ctile .cap .rib{z-index:1}
+.ctile .body h3{font-size:19px}
+.ctile .body p{font-size:13.5px;margin-bottom:14px}
+.browseall{margin:22px 0 0;text-align:center}
+.browseall a{display:inline-flex;align-items:center;gap:6px;font-weight:800;color:var(--navy);font-size:14px}
+.browseall a svg{width:16px;height:16px}
+.browseall a:hover{color:var(--red)}
+/* category page: filters on the left, results on the right */
+.shop{display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px;align-items:start;padding-top:10px}
+.fpanel{position:sticky;top:calc(var(--hdr,70px) + 64px);background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:16px 16px 6px;max-height:calc(100vh - var(--hdr,70px) - 84px);overflow:auto}
+.fhead{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.fhead b{font-size:15px;color:var(--navy);flex:1}
+.fclear{background:none;border:0;color:var(--red);font-weight:700;font-size:12.5px;cursor:pointer;padding:4px}
+.fclose{display:none;background:none;border:0;font-size:26px;line-height:1;color:var(--navy);cursor:pointer;padding:0 4px}
+.fgroup{padding:14px 0;border-bottom:1px solid var(--line)}
+.fgroup:last-child{border-bottom:0}
+.fgroup h4{margin:0 0 10px;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.fchips{display:flex;flex-wrap:wrap;gap:6px}
+.fchip{min-width:42px;padding:7px 9px;border:1px solid var(--line-2);border-radius:9px;background:#fff;font-weight:800;font-size:12.5px;
+  color:var(--navy);cursor:pointer}
+.fchip:hover{border-color:var(--navy)}
+.fchip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.fchip:disabled{opacity:.35;cursor:default}
+.fopts{display:grid;gap:2px}
+.fopt{display:flex;align-items:center;gap:9px;padding:6px 4px;border-radius:7px;cursor:pointer;font-size:13.5px;color:var(--ink-2)}
+.fopt:hover{background:var(--navy-50)}
+.fopt input{width:16px;height:16px;accent-color:var(--navy);margin:0}
+.fopt.dis{opacity:.45;cursor:default}
+.fopt .fsw{width:16px;height:16px;border-radius:50%;border:1px solid rgba(0,0,0,.2);flex:none}
+.fopt .fl{flex:1}
+.fopt .fn{font-size:12px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+.fnone{color:var(--muted);font-size:13px}
+.fshow,.fopen{display:none}
+.rbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.rcount{font-weight:700;color:var(--ink-2);font-size:13.5px;flex:1}
+.sortl{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:var(--muted)}
+.sortl select{font:inherit;font-weight:700;color:var(--navy);border:1px solid var(--line-2);border-radius:9px;padding:7px 10px;background:#fff}
+.achips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.achips:empty{display:none}
+.achip{display:inline-flex;align-items:center;gap:6px;background:var(--navy-50);border:1px solid var(--line-2);color:var(--navy);
+  font-weight:700;font-size:12.5px;border-radius:999px;padding:5px 11px;cursor:pointer}
+.achip:hover{border-color:var(--navy)}
+.linkbtn{background:none;border:0;color:var(--red);font-weight:800;cursor:pointer;font:inherit;padding:0}
+.shop .pgrid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.fscrim{display:none}
+@media(max-width:1060px){.ctiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){
+  .shop{grid-template-columns:minmax(0,1fr)}
+  .fopen{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line-2);background:#fff;border-radius:999px;padding:8px 14px;
+    font-weight:800;font-size:13px;color:var(--navy);cursor:pointer}
+  .fopen svg{width:16px;height:16px}
+  .fbadge{background:var(--red);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px}
+  .fpanel{position:fixed;top:0;bottom:0;left:0;z-index:60;width:min(330px,88vw);max-height:none;border-radius:0 var(--r-lg) var(--r-lg) 0;
+    padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));
+    transform:translateX(-105%);transition:transform .22s var(--ease);box-shadow:var(--sh-3)}
+  body.fopen-on .fpanel{transform:none}
+  .fclose{display:block}
+  .fshow{display:flex;margin:10px 0 6px;position:sticky;bottom:0}
+  body.fopen-on .fscrim{display:block;position:fixed;inset:0;z-index:55;background:rgba(20,31,41,.45)}
+  .stabs-in{padding:8px 18px}
+}
+@media(max-width:600px){
+  .ctiles{grid-template-columns:minmax(0,1fr)}
+  .shop .pgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}   /* two across, like any shop on a phone */
+  .shop .card2 .m{padding:11px 11px 13px}
+  .shop .card2 .nm{font-size:13.5px;min-height:0}
+  .shop .card2 .price{font-size:12.5px}
+  .shop .card2 .viewbtn{font-size:12px}
+  .rcount{flex-basis:auto}
+}
+@media (prefers-reduced-motion:reduce){.fpanel{transition:none}}

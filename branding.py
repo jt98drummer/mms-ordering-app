@@ -222,3 +222,65 @@ def color_hex(color):
 def client_logos():
     """Compact map for the frontend: key -> {label, path}."""
     return {k: {"label": v["label"], "path": logo_path(k)} for k, v in LOGOS.items()}
+
+
+# ---------------- colour families (the storefront's colour filter) ----------------
+# Vendors name colours freely ("Night Navy", "Dress Blue Navy", "True Navy Heather"),
+# so shoppers filter by family instead. The NAME decides first (for a two-tone
+# "Red/Light Stone" the part before "/" is the garment body); the hex is the fallback.
+FAMILIES = [  # key, label, swatch
+    ("black", "Black", "#1d1f22"), ("navy", "Navy", "#1f2a44"), ("blue", "Blue", "#2f6db5"),
+    ("grey", "Grey", "#8c949c"), ("white", "White & light", "#f2f0ea"), ("green", "Green", "#3f6b43"),
+    ("red", "Red & maroon", "#a3192f"), ("brown", "Brown & tan", "#9a6a3a"),
+    ("purple", "Purple & pink", "#9b5fa8"), ("orange", "Orange & yellow", "#e8a317"),
+]
+_FAMILY_WORDS = [  # checked in this order: "Light Blue" is blue, "Light Grey" is grey
+    ("navy", ("navy", "midnight", "night sky", "oxford blue")),
+    ("black", ("black", "jet", "onyx")),
+    ("blue", ("blue", "royal", "cobalt", "aqua", "cyan", "harbor", "lake", "ultramarine", "parisian")),
+    ("green", ("green", "sage", "olive", "forest", "loden", "tundra", "seafoam", "teal", "mint", "army",
+               "lieutenant")),
+    ("red", ("red", "maroon", "burgundy", "crimson", "cardinal", "sienna", "terracotta", "brick")),
+    ("purple", ("purple", "pink", "lavender", "violet", "plum", "amethyst", "berry", "rose")),
+    ("brown", ("brown", "tan", "duck", "khaki", "sand", "coyote", "wheat", "camel", "copper")),
+    ("orange", ("orange", "yellow", "gold", "safety")),
+    ("grey", ("grey", "gray", "charcoal", "heather", "graphite", "steel", "silver", "gravel", "smoke", "iron",
+              "anchor", "battleship", "concrete", "metal", "shadow", "castlerock")),
+    ("white", ("white", "bone", "stone", "natural", "cream", "oat", "ivory")),
+]
+
+
+def colour_family(name, hexcode=None):
+    body = (name or "").lower().split("/")[0].strip()
+    for fam, words in _FAMILY_WORDS:
+        if any(w in body for w in words):
+            return fam
+    h = (hexcode or "").lstrip("#")
+    if len(h) != 6:
+        return "grey"
+    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    mx, mn = max(r, g, b), min(r, g, b)
+    light, sat = (mx + mn) / 2, (mx - mn)
+    if light < 0.14:
+        return "black"
+    if sat < 0.12:
+        return "white" if light > 0.8 else "grey"
+    hue = 0.0
+    if mx == r:
+        hue = ((g - b) / sat) % 6
+    elif mx == g:
+        hue = (b - r) / sat + 2
+    else:
+        hue = (r - g) / sat + 4
+    hue *= 60
+    if hue < 15 or hue >= 340:
+        return "red"
+    if hue < 45:
+        return "brown" if light < 0.5 else "orange"
+    if hue < 70:
+        return "orange"
+    if hue < 170:
+        return "green"
+    if hue < 255:
+        return "navy" if light < 0.3 else "blue"
+    return "purple"
