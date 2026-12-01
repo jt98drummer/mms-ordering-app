@@ -8,17 +8,19 @@ M365 (Entra) sign-in gates the store; the signed-in role drives the swag rules.
 Run:  pip install -r requirements.txt && python app.py   (http://localhost:8000)
 Modes (env GELATO_MODE): dry | draft | live
 """
-import os, json, csv, time, datetime, hmac, hashlib, re
+import os, json, csv, time, datetime, hmac, hashlib, re, secrets, math, threading
 from flask import (Flask, render_template, request, jsonify, send_from_directory,
                    abort, Response, redirect, session)
 import config, gelato, printful, catalog, card_render, auth, graph, stripe_pay, branding, budget, popularity
+import anniversary, printify
 from card_engine import generate_card_pdf
 
 app = Flask(__name__)
 app.secret_key = config.SECRET_KEY
-for d in (config.FILES_DIR, config.OUTBOX_DIR, config.PENDING_DIR):
+for d in (config.FILES_DIR, config.OUTBOX_DIR, config.PENDING_DIR,
+          config.PRINT_DIR, config.ORDERS_DIR):
     os.makedirs(d, exist_ok=True)
-ORDER_LOG = os.path.join(config.BASE_DIR, "orders.csv")
+ORDER_LOG = config.ORDER_LOG          # on the persistent disk — survives redeploys
 SWAG = json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json")))
 SWAG_BY_ID = {s["id"]: s for s in SWAG}
 # precompute the per-colour logo choices, colour chips, and the pre-rendered
@@ -30,6 +32,10 @@ def _slug(s):
 
 for _s in SWAG:
     _cols = _s.get("colors", [])
+    # Printify doesn't stock every colour in every size: offer only the real combos.
+    _pv = (_s.get("printify") or {}).get("variants")
+    if _pv:
+        _s["sizes_by_color"] = {c: [z for z in _s.get("sizes", []) if "%s|%s" % (c, z) in _pv] for c in _cols}
     _s["logo_by_color"] = {c: branding.item_logo_options(_s, c) for c in _cols}
     _s["logo_default"] = {c: branding.item_logo_options(_s, c)[0] for c in _cols}
     _s["color_hex"] = {c: branding.item_hex(_s, c) for c in _cols}
@@ -37,9 +43,11 @@ for _s in SWAG:
     for _c in _cols:
         _m = {}
         for _lk in branding.item_logo_options(_s, _c):
-            _fn = "%s__%s__%s.png" % (_s["id"], _slug(_c), _lk)
-            if os.path.exists(os.path.join(_VAR_DIR, _fn)):
-                _m[_lk] = "/asset/products/variants/" + _fn
+            for _ext in ("png", "jpg"):                 # Printify mockups are saved as .jpg
+                _fn = "%s__%s__%s.%s" % (_s["id"], _slug(_c), _lk, _ext)
+                if os.path.exists(os.path.join(_VAR_DIR, _fn)):
+                    _m[_lk] = "/asset/products/variants/" + _fn
+                    break
         if _m:
             _iv[_c] = _m
     _s["img_variants"] = _iv
@@ -53,6 +61,9 @@ def inject_globals():
         "user": u,
         "auth_enabled": config.AUTH_ENABLED,
         "stripe_enabled": config.STRIPE_ENABLED,
+        "personal_pay": personal_pay_mode(),
+        "anniv": _anniv_for(u),
+        "card_fee_txt": "%g%% + %d¢" % (config.STRIPE_FEE_PCT, round(config.STRIPE_FEE_FIXED * 100)),
         "brand_logos": branding.client_logos(),
         "PRIVILEGED": list(config.PRIVILEGED_ROLES),
         "budget": budget.status(u),
@@ -110,7 +121,8 @@ def _ctx_ok(c):
 
 def _mk_order(store, oid, u, payment, qty, lines, ctx, ship, ship_name, status, total="-", approver=""):
     pay_label = {"company": "Company card (MMS)",
-                 "personal": "Personal card - NOT reimbursable"}.get(payment, payment)
+                 "personal": "Personal card - NOT reimbursable",
+                 "anniversary": "Company card - work-anniversary gift (no approval)"}.get(payment, payment)
     return {
         "store": store, "oid": oid,
         "orderer": u.get("name", ""), "orderer_email": u.get("email", ""), "role": u.get("role", ""),
@@ -124,13 +136,49 @@ def _mk_order(store, oid, u, payment, qty, lines, ctx, ship, ship_name, status, 
         "_ship": ship,
     }
 
-def _place_print(oid, ship, print_items):
-    payload = gelato.build_order_payload(oid, ship.get("email") or "mms", print_items, ship)
+def _place_print(oid, ship, print_items, shipment_method=None):
+    payload = gelato.build_order_payload(oid, ship.get("email") or "mms", print_items, ship,
+                                         shipment_method=shipment_method)
     status, result = gelato.create_order(payload)
-    gid = (result or {}).get("id", "")
-    with open(os.path.join(config.FILES_DIR, oid + ".json"), "w") as f:
-        json.dump({"payload": payload, "result": result}, f, indent=2)
+    gid = (result or {}).get("id", "") if isinstance(result, dict) else ""
+    with open(os.path.join(config.ORDERS_DIR, oid + ".json"), "w") as f:
+        json.dump({"payload": payload, "status": status, "result": result}, f, indent=2)
     return status, result, gid
+
+
+def _vendor_ok(status, result):
+    """True when a vendor accepted an order (or dry mode simulated it)."""
+    if status == 0 and isinstance(result, dict) and result.get("mode") == "dry":
+        return True
+    return status in (200, 201) and isinstance(result, dict) and "error" not in result
+
+
+def _alert_ops(o, what, detail, placed=False):
+    """Something needs a human NOW, so it never fails silently.
+    placed=False: a vendor rejected the order — nothing was produced or charged.
+    placed=True : the order went through, but its money needs a hand (refund /
+                  shortfall on a personal-card order) — `what` says exactly what."""
+    if placed:
+        head, intro = ("Order %s needs attention" % o.get("oid"),
+                       "This order WAS placed. Action needed: %s." % what)
+        subj = "[MMS ALERT] Order %s needs attention: %s" % (o.get("oid"), what)
+    else:
+        head, intro = ("Order %s was NOT placed" % o.get("oid"),
+                       "%s rejected this order, so nothing was produced or charged. "
+                       "The orderer was told it failed." % what)
+        subj = "[MMS ALERT] Order %s failed at %s" % (o.get("oid"), what)
+    html = ("""<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px">
+<h2 style="color:#c8102e;margin:0 0 6px">%s</h2>
+<p>%s</p>
+<p><b>Ordered by:</b> %s &lt;%s&gt; (%s)<br><b>Store:</b> %s<br><b>Payment:</b> %s<br><b>Total:</b> %s<br><b>Ship to:</b> %s</p>
+<p><b>Details:</b></p><pre style="white-space:pre-wrap;background:#f7f7f7;padding:10px;border-radius:6px;font-size:12px">%s</pre>
+</div>""" % (head, intro, o.get("orderer"), o.get("orderer_email"), o.get("role"),
+             o.get("store"), o.get("payment_label", "-"), o.get("total", "-"), o.get("ship_summary", "-"),
+             (str(detail) or "-")[:3000].replace("<", "&lt;")))
+    try:
+        graph.send_mail(subj, html, [config.OPS_EMAIL])
+    except Exception:
+        app.logger.exception("could not send ops alert for %s", o.get("oid"))
 
 def _receipt_html(o):
     rows = "".join(
@@ -140,6 +188,10 @@ def _receipt_html(o):
         % (i["desc"], i["qty"], i.get("line", "-")) for i in o["lines"])
     appr = ("<tr><td style='padding:5px 10px;color:#6b7884'>Approved by</td>"
             "<td style='padding:5px 10px' colspan='2'>%s</td></tr>" % o["approver"]) if o.get("approver") else ""
+    # A personal-card order shows the EXACT amounts the employee paid (vendor's
+    # charge + card fee), not estimates.
+    paid = o.get("payment") == "personal" and o.get("charge")
+    col, tot_label = ("Amount", "Charged to your card") if paid else ("Est. line", "Est. total")
     return ("""<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px">
 <h2 style="color:#1e2d3b;margin:0 0 4px">MMS Order Receipt - %s</h2>
 <div style="color:#c8102e;font-weight:700;margin-bottom:14px">Order %s &middot; %s</div>
@@ -151,64 +203,451 @@ def _receipt_html(o):
 <tr><td style="padding:5px 10px;color:#6b7884">Justification</td><td style="padding:5px 10px" colspan="2">%s</td></tr>
 %s</table>
 <table style="border-collapse:collapse;width:100%%;font-size:14px;margin-top:12px">
-<tr style="background:#f7f7f7"><th style="text-align:left;padding:6px 10px">Item</th><th style="padding:6px 10px">Qty</th><th style="text-align:right;padding:6px 10px">Est. line</th></tr>
+<tr style="background:#f7f7f7"><th style="text-align:left;padding:6px 10px">Item</th><th style="padding:6px 10px">Qty</th><th style="text-align:right;padding:6px 10px">%s</th></tr>
 %s
-<tr><td></td><td style="text-align:right;padding:6px 10px;font-weight:700">Est. total</td><td style="text-align:right;padding:6px 10px;font-weight:700">%s</td></tr>
+<tr><td></td><td style="text-align:right;padding:6px 10px;font-weight:700">%s</td><td style="text-align:right;padding:6px 10px;font-weight:700">%s</td></tr>
 </table>
 <p style="color:#6b7884;font-size:12px;margin-top:14px">Ship to: %s<br>Order mode: %s &middot; Auto-generated by the MMS Material Ordering Hub.</p>
 </div>""" % (o["store"], o["oid"], o["status"].upper(), o["orderer"], o["orderer_email"],
             o["role"], o["payment_label"], o["purpose"], o.get("recipient_ctx", "-"),
-            o.get("justification", "-"), appr, rows, o.get("total", "-"),
+            o.get("justification", "-"), appr, col, rows, tot_label, o.get("total", "-"),
             o.get("ship_summary", "-"), config.GELATO_MODE.upper()))
 
-def _send_receipt(o):
-    subj = "[MMS Order] %s - %s - %s (%s)" % (o["store"], o["orderer"], o["oid"], o["status"])
-    sent, detail = graph.send_mail(subj, _receipt_html(o), [config.ACCOUNTING_EMAIL], cc=[o["orderer_email"]], bcc=[config.ARCHIVE_EMAIL])
-    o["receipt_sent"] = sent
-    o["receipt_detail"] = detail
+_VENDOR_NAMES = {"printful": "Printful", "printify": "Printify", "gelato": "Gelato", "vendor": "vendor PO"}
+TAX_NOTE = "Totals are before sales tax &mdash; the vendor adds it to its charge where it applies."
+PAID_NOTE = ("This is the full amount charged to your card: the items, shipping, the vendor's sales tax "
+             "and fees, and the card processing fee. MMS pays none of it.")
+
+
+def _vendor_of(o):
+    """Who bills the company card for this order (named on approvals + receipts)."""
+    if o.get("print_lines"):
+        return "Gelato"
+    chans = sorted({SWAG_BY_ID.get(i.get("id"), {}).get("fulfillment", "vendor")
+                    for i in (o.get("items") or [])})
+    return " + ".join(_VENDOR_NAMES.get(c, c) for c in chans) or "vendor"
+
+
+def _send_receipts(orders):
+    """ONE receipt email for every order placed together (one checkout, or one
+    approval click).
+
+      company card  -> accounting, cc the orderer. A cart that used two vendors
+                       is still ONE email, listing each vendor order — i.e. each
+                       separate charge on the company card — by its order ID.
+      personal card -> the EMPLOYEE who paid, since it is NOT reimbursable;
+                       cc accounting, because the vendor still bills the company
+                       card for the goods and this explains that charge.
+    """
+    orders = [o for o in orders if o]
+    if not orders:
+        return False
+    first = orders[0]
+    personal = first.get("payment") == "personal"
+    ids = ", ".join(o["oid"] for o in orders)
+    summary = ""
+    if len(orders) > 1:
+        rows = "".join("<li><b>%s</b> &mdash; order %s &middot; %s &middot; billed by %s</li>"
+                       % (o["store"], o["oid"], o.get("total", "-"), _vendor_of(o)) for o in orders)
+        summary = ('<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px;background:#f7f7f7;'
+                   'border-radius:8px;padding:12px 16px;margin-bottom:16px"><b>One checkout, %d vendor orders</b>'
+                   ' &mdash; each is a separate charge on the company card:<ul style="margin:6px 0 0">%s</ul></div>'
+                   % (len(orders), rows))
+    banner = ""
+    if personal:
+        ref = first.get("stripe_payment_intent") or ""
+        banner = ('<div style="font-family:Arial,sans-serif;max-width:640px;background:#fdecee;border:1px solid #f3c2c9;'
+                  'color:#8a1020;padding:12px 16px;border-radius:8px;margin-bottom:16px"><b>Paid with your personal '
+                  'card &mdash; this purchase is NOT reimbursable.</b> Keep this email as your receipt.%s</div>'
+                  % ((" Card payment reference: %s." % ref) if ref else ""))
+    ann = [o for o in orders if o.get("anniv")]
+    if ann:
+        a = ann[0]["anniv"]
+        banner += ('<div style="font-family:Arial,sans-serif;max-width:640px;background:#eef6ee;border:1px solid '
+                   '#bfdcc0;color:#1f5a24;padding:12px 16px;border-radius:8px;margin-bottom:16px"><b>Work-anniversary '
+                   'gift</b> (%d-year) &mdash; %s used %s of their %s anniversary credit on the items (%s left, '
+                   'expires %s). Placed without approval under the anniversary policy; shipping and any sales tax '
+                   'are paid by MMS on top.</div>'
+                   % (a["years"], first["orderer"], _money(a["used"]), _money(config.ANNIV_CREDIT_USD),
+                      _money(a["remaining"]), a["last_day_h"]))
+    note = PAID_NOTE if (personal and first.get("charge")) else TAX_NOTE
+    html = (banner + summary + "".join(_receipt_html(o) for o in orders)
+            + '<p style="font-family:Arial,sans-serif;color:#6b7884;font-size:12px">%s</p>' % note)
+    if personal:
+        subj = "[MMS Receipt] Your personal-card order %s - not reimbursable" % ids
+        to, cc = [first["orderer_email"]], [config.ACCOUNTING_EMAIL]
+    else:
+        subj = "[MMS Order] %s - %s - %s (%s)" % (" + ".join(o["store"] for o in orders),
+                                                   first["orderer"], ids, first["status"])
+        to, cc = [config.ACCOUNTING_EMAIL], [first["orderer_email"]]
+        if ann:
+            subj = subj.replace("[MMS Order] ", "[MMS Order] Anniversary gift - ", 1)
+    sent, detail = graph.send_mail(subj, html, to, cc=cc, bcc=[config.ARCHIVE_EMAIL])
+    for o in orders:
+        o["receipt_sent"] = sent
+        o["receipt_detail"] = detail
     return sent
+
+
+def _send_receipt(o):
+    return _send_receipts([o])
 
 def _approval_links(oid):
     s = _sig(oid)
     return (config.PUBLIC_BASE_URL + "/approve/" + oid + "/" + s,
             config.PUBLIC_BASE_URL + "/reject/" + oid + "/" + s)
 
-def _notify_approver(o, approver_email):
-    ok_url, no_url = _approval_links(o["oid"])
-    rows = "".join("<li>%s - qty %s (%s)</li>" % (i["desc"], i["qty"], i.get("line", "-")) for i in o["lines"])
+def _notify_approver(orders, approver_email, key=None):
+    """The approver's ONE email for a checkout: cards/documents AND swag together
+    when the cart used both vendors, or just the one vendor's order when it
+    didn't. One Approve link (`key`) places everything listed."""
+    if isinstance(orders, dict):
+        orders = [orders]
+    o0 = orders[0]
+    ok_url, no_url = _approval_links(key or o0["oid"])
+    sections = ""
+    for o in orders:
+        rows = "".join("<li>%s%s%s</li>" % (i["desc"],
+                                            (" &times; %s" % i["qty"]) if i.get("qty") not in ("", None) else "",
+                                            (" &mdash; %s" % i["line"]) if i.get("line") not in ("", "-", None) else "")
+                       for i in o["lines"])
+        budget_note = ('<div style="color:#8a6100;font-size:13px">Over their remaining swag budget.</div>'
+                       if o.get("over_budget") else "")
+        sections += ("<h3 style='color:#1e2d3b;margin:18px 0 4px'>%s <span style='color:#6b7884;font-weight:400;"
+                     "font-size:13px'>&middot; billed by %s &middot; order %s</span></h3><ul style='margin:4px 0'>%s</ul>"
+                     "<div><b>Total:</b> %s</div>%s" % (o["store"], _vendor_of(o), o["oid"], rows, o.get("total", "-"), budget_note))
+    total_txt = o0.get("total", "-")
+    if len(orders) > 1:
+        if all(o.get("_total_usd") for o in orders):
+            total_txt = _money(sum(float(o["_total_usd"]) for o in orders))
+            sections += "<p style='font-size:15px;margin:14px 0 0'><b>Combined total: %s</b></p>" % total_txt
+        else:
+            total_txt = "see each order"
+    stores = " + ".join(o["store"] for o in orders)
     html = ("""<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px">
-<h2 style="color:#1e2d3b">Approval needed - %s order</h2>
+<h2 style="color:#1e2d3b;margin:0 0 6px">Approval needed &mdash; %s</h2>
 <p><b>%s</b> &lt;%s&gt; (%s) requests to order on the <b>company card</b>:</p>
-<ul>%s</ul>
-<p><b>Est. total:</b> %s<br><b>Purpose:</b> %s<br><b>For / event:</b> %s<br><b>Justification:</b> %s</p>
+%s
+<p style="color:#6b7884;font-size:12px">%s</p>
+<p><b>Purpose:</b> %s<br><b>For / event:</b> %s<br><b>Justification:</b> %s</p>
 <p style="margin-top:16px">
-<a href="%s" style="background:#2f7a34;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700">Approve &amp; place order</a>
+<a href="%s" style="background:#2f7a34;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700">Approve &amp; place %s</a>
 &nbsp;&nbsp;
 <a href="%s" style="background:#c8102e;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700">Reject</a></p>
-<p style="color:#6b7884;font-size:12px">If approved, the order places automatically and a receipt goes to accounting.</p>
-</div>""" % (o["store"], o["orderer"], o["orderer_email"], o["role"], rows, o.get("total", "-"),
-            o["purpose"], o.get("recipient_ctx", "-"), o.get("justification", "-"), ok_url, no_url))
-    subj = "[MMS Approval] %s - %s - %s" % (o["orderer"], o["store"], o.get("total", ""))
-    return graph.send_mail(subj, html, [approver_email], cc=[config.NOTIFY_EMAIL])
+<p style="color:#6b7884;font-size:12px">One click covers everything above. If approved, it places automatically and a receipt goes to accounting.</p>
+</div>""" % (stores, o0["orderer"], o0["orderer_email"], o0["role"], sections, TAX_NOTE,
+            o0["purpose"], o0.get("recipient_ctx", "-"), o0.get("justification", "-"),
+            ok_url, "both orders" if len(orders) > 1 else "order", no_url))
+    subj = "[MMS Approval] %s - %s - %s" % (o0["orderer"], stores, total_txt)
+    cc = [config.NOTIFY_EMAIL] if (config.NOTIFY_EMAIL or "").lower() != (approver_email or "").lower() else []
+    return graph.send_mail(subj, html, [approver_email], cc=cc)
+
+
+def _request_approval(orders, approver):
+    """Save the pending order(s) and send the approver exactly ONE email.
+
+    Two vendor orders from one checkout (cards/documents + swag) share a group
+    approval key, so one Approve click places both. A single order is approved
+    by its own id."""
+    for o in orders:
+        o["approver_pending"] = approver
+    if len(orders) == 1:
+        key = orders[0]["oid"]
+    else:
+        key = _oid("APRV")
+        for o in orders:
+            o["approval_group"] = key
+        _save_pending({"oid": key, "group": [o["oid"] for o in orders], "status": "pending",
+                       "approver_pending": approver, "orderer_email": orders[0].get("orderer_email", "")})
+    for o in orders:
+        _save_pending(o)
+        _log(o)
+    sent, _ = _notify_approver(orders, approver, key)
+    return key, sent
 
 def _save_pending(o):
     with open(os.path.join(config.PENDING_DIR, o["oid"] + ".json"), "w") as f:
         json.dump(o, f, indent=2)
+
+def _claim(oid):
+    """Atomically claim a pending order for placement. O_EXCL makes this a
+    single winner across gunicorn workers, so two clicks can't place it twice."""
+    try:
+        fd = os.open(os.path.join(config.PENDING_DIR, oid + ".claim"),
+                     os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, datetime.datetime.now().isoformat().encode())
+        os.close(fd)
+        return True
+    except FileExistsError:
+        return False
 
 def _load_pending(oid):
     p = os.path.join(config.PENDING_DIR, oid + ".json")
     return json.load(open(p)) if os.path.exists(p) else None
 
 
+def _num(v, default=0.0):
+    try:
+        return round(float(v), 2)
+    except (TypeError, ValueError):
+        return default
+
+
+def _printful_parts(order, items):
+    """(items, recipient) exactly as Printful receives them. Used for BOTH the
+    real order and the pre-payment cost estimate, so the employee is charged
+    for precisely the order that gets placed."""
+    pf_items = []
+    for i in items:
+        pf = SWAG_BY_ID.get(i.get("id"), {}).get("printful", {})
+        pid = pf.get("product_id")
+        logo_key = branding.item_valid_logo(SWAG_BY_ID.get(i.get("id")), i.get("color"), i.get("logo"))
+        color = (pf.get("color_map") or {}).get(i.get("color"), i.get("color"))
+        vid = printful.resolve_variant(pid, color, i.get("size")) if pid else None
+        if vid:
+            # Use the SAME placement + position the storefront mockup was
+            # rendered with (frozen into the catalog by
+            # `gen_products.py printspec`), so the printed garment matches
+            # the preview. Without these Printful auto-fits the artwork to
+            # the whole print area — e.g. a 12" tee print vs the 7.7" shown.
+            f = {"type": pf.get("print_placement") or "default",
+                 "url": branding.item_logo_url(SWAG_BY_ID.get(i.get("id")), logo_key)}
+            if pf.get("print_position"):
+                f["position"] = pf["print_position"]
+            it_item = {"variant_id": vid, "quantity": int(i.get("qty", 1)), "files": [f]}
+            if SWAG_BY_ID.get(i.get("id"), {}).get("decoration") == "embroidery":
+                # The option id is PLACEMENT-specific (thread_colors_chest_left,
+                # thread_colors_front_large, ...) and the value must come from
+                # Printful's fixed thread palette — either wrong is a hard 400.
+                it_item["options"] = [{"id": pf.get("thread_option") or "thread_colors",
+                                       "value": branding.printful_threads(logo_key)}]
+            pf_items.append(it_item)
+    sh = order.get("_ship", {})
+    rcpt = {"name": (sh.get("firstName","") + " " + sh.get("lastName","")).strip() or "MMS Team",
+            "address1": sh.get("addressLine1",""), "city": sh.get("city",""),
+            "state_code": sh.get("state",""), "country_code": (sh.get("country") or "US"),
+            "zip": sh.get("postCode",""), "email": sh.get("email",""), "phone": sh.get("phone","")}
+    if sh.get("addressLine2"):
+        rcpt["address2"] = sh["addressLine2"]          # suite / apt — was being dropped
+    return pf_items, rcpt
+
+
+# ---------------- personal card: the employee pays EVERYTHING ----------------
+# Jayce 2026-11-17: a personal-card purchase must cost MMS nothing. The vendor
+# always bills MMS's account (their APIs can't charge a different card), so the
+# employee pays MMS — via Stripe — the vendor's EXACT charge for the order
+# (items at today's price, shipping, one-time fees, sales tax) plus the card fee.
+PERSONAL_CARD_VENDORS = ("printful",)   # vendors that quote their full charge, tax included, before ordering
+
+def _card_fee(amount):
+    """The card processing fee to add so that, after the card processor takes
+    its cut of the WHOLE charge, MMS still nets `amount`."""
+    p = config.STRIPE_FEE_PCT / 100.0
+    cents = int(round(amount * 100))
+    gross = int(math.ceil((cents + config.STRIPE_FEE_FIXED * 100) / (1 - p) - 1e-9))
+    return round((gross - cents) / 100.0, 2)
+
+
+def _personal_charge(ship, items):
+    """What the employee pays for these swag items, shipped to `ship`.
+    Returns (breakdown, "") or (None, reason for the shopper). When the vendor
+    can't give its full cost up front we refuse rather than guess."""
+    chans = {SWAG_BY_ID.get(i.get("id"), {}).get("fulfillment", "vendor") for i in items}
+    if not items or not chans <= set(PERSONAL_CARD_VENDORS):
+        return None, "These items can't be paid for with your own card. Please use the company card."
+    pf_items, rcpt = _printful_parts({"_ship": ship}, items)
+    if len(pf_items) != len(items):
+        return None, "We couldn't price one of these items. Please try again, or use the company card."
+    st, res = printful.estimate_costs(pf_items, rcpt)
+    c = ((res or {}).get("result") or {}).get("costs") if (st == 200 and isinstance(res, dict)) else None
+    if (not isinstance(c, dict) or _num(c.get("total"), None) is None
+            or (c.get("currency") or "USD").upper() != config.CURRENCY.upper()):
+        app.logger.warning("Printful estimate failed: %s %s", st, str(res)[:300])
+        return None, ("We couldn't get the exact cost (including sales tax) from the vendor, "
+                      "so nothing was charged. Please try again in a minute.")
+    cents = lambda k: int(round(_num(c.get(k)) * 100))
+    vendor, goods, shipc = cents("total"), cents("subtotal"), cents("shipping")
+    setup, tax = cents("digitization"), cents("tax") + cents("vat")
+    other = vendor - goods - shipc - setup - tax      # remaining vendor fees, less any discount
+    if other < 0:                                      # a discount: it lowers the items line
+        goods, other = goods + other, 0
+    if goods < 0 or vendor <= 0:
+        return None, "The vendor returned a price we can't use. Please use the company card."
+    fee = int(round(_card_fee(vendor / 100.0) * 100))
+    d = lambda x: round(x / 100.0, 2)
+    return {"vendor": "printful", "items": d(goods), "shipping": d(shipc), "setup": d(setup),
+            "other": d(other), "tax": d(tax), "vendor_total": d(vendor),
+            "card_fee": d(fee), "total": d(vendor + fee)}, ""
+
+
+def _swag_bills_mms(items):
+    """True when placing these swag items would really bill MMS: a live vendor,
+    or an emailed PO (a real purchase order)."""
+    for i in items:
+        ch = SWAG_BY_ID.get(i.get("id"), {}).get("fulfillment", "vendor")
+        if ch == "printful" and config.PRINTFUL_MODE == "live" and config.PRINTFUL_API_KEY:
+            return True
+        if ch == "printify" and config.PRINTIFY_MODE == "live" and config.PRINTIFY_API_KEY:
+            return True
+        if ch == "gelato" and config.GELATO_MODE == "live":
+            return True
+        if ch == "vendor" and config.VENDOR_EMAIL:
+            return True
+    return False
+
+
+def personal_pay_mode():
+    """How 'My own card' works right now:
+      stripe -> the employee pays the full cost by card before the order is placed
+      demo   -> test mode: the swag vendors aren't live, so nothing is bought
+      off    -> a swag vendor is live but Stripe isn't set up. Offering it would
+                place a 'personal' order that MMS pays for, so it's hidden."""
+    if stripe_pay.enabled():
+        return "stripe"
+    published = [s for s in SWAG_BY_ID.values() if s.get("published")]
+    return "off" if _swag_bills_mms(published) else "demo"
+
+
+def _reconcile_personal(o):
+    """After the vendor accepts a paid personal-card order, compare what it
+    actually charged MMS with what the employee paid for it.
+      overpaid  -> refund the difference to their card automatically
+      underpaid -> alert ops (a card can't be silently charged again)
+    The refund is the vendor difference itself: the card processor keeps its fee
+    on a refund, so this leaves MMS netting exactly the vendor's charge."""
+    ch = o.get("charge") or {}
+    actual = (o.get("printful_result") or {}).get("charged")
+    if not ch or actual is None:
+        return
+    o["vendor_charged"] = actual
+    diff = round(float(ch["vendor_total"]) - float(actual), 2)
+    if diff >= 0.01:
+        rid, err = stripe_pay.refund(o.get("stripe_payment_intent"), diff, o["oid"])
+        if rid:
+            o["refund"] = {"id": rid, "amount": diff}
+            o["lines"].append({"desc": "Refund to your card (the vendor charged less than quoted)",
+                               "qty": "", "line": "-" + _money(diff)})
+            o["total"] = _money(float(ch["total"]) - diff)
+        else:
+            _alert_ops(o, "refund the employee %s in Stripe by hand - the vendor charged MMS less "
+                          "than they paid and the automatic refund failed" % _money(diff), err, placed=True)
+    elif diff <= -0.01:
+        _alert_ops(o, "the vendor charged MMS %s more than the employee paid for this "
+                      "personal-card order - collect it from them" % _money(-diff),
+                   "Quoted to the employee: %s. Charged by the vendor: %s."
+                   % (_money(ch["vendor_total"]), _money(actual)), placed=True)
+
+
+def _printify_lines(items):
+    """Printify line items: the catalog item's PRODUCT (which carries the MMS logo
+    Printify previewed) + the variant for the chosen colour and size."""
+    out = []
+    for i in items:
+        spec = SWAG_BY_ID.get(i.get("id"), {}).get("printify") or {}
+        vid = (spec.get("variants") or {}).get("%s|%s" % (i.get("color"), i.get("size") or ""))
+        if not (spec.get("product_id") and vid):
+            raise RuntimeError("No Printify variant for %s in %s / %s"
+                               % (i.get("name") or i.get("id"), i.get("color"), i.get("size")))
+        out.append({"product_id": spec["product_id"], "variant_id": vid, "quantity": int(i.get("qty", 1))})
+    return out
+
+
+def _run_later(fn):
+    """Background work that must not hold up the shopper's request (tests run it inline)."""
+    threading.Thread(target=fn, daemon=True).start()
+
+
+def _printify_act(order, pid, action, why):
+    """Cancel or release a held Printify order. Printify refuses both while it is
+    still calculating costs (a few seconds after creation), so wait that out:
+    briefly inside the request, then in the background so checkout never hangs.
+    Only if that fails too does a human get told - loudly, because Printify
+    releases held orders to production on its own after its approval delay."""
+    fn = printify.cancel if action == "cancel" else printify.send_to_production
+    flag = "cancelled" if action == "cancel" else "sent_to_production"
+
+    def attempt(wait):
+        printify.wait_until_ready(pid, max_wait=wait)
+        st, res = fn(pid)
+        if st not in (200, 201):
+            printify.wait_until_ready(pid, max_wait=wait)
+            st, res = fn(pid)                                 # one retry
+        return st in (200, 201), res
+
+    ok, res = attempt(12)
+    order.setdefault("printify_result", {})[flag] = ok
+    if ok:
+        return
+    snapshot = json.loads(json.dumps(order, default=str))
+    if action == "cancel":
+        msg = ("cancel Printify order %s by hand NOW (%s) - otherwise Printify sends it to production "
+               "automatically" % (pid, why))
+    else:
+        msg = ("Printify order %s was accepted but NOT sent to production - release it in the Printify "
+               "dashboard (Orders)" % pid)
+
+    def later():
+        ok2, res2 = attempt(240)
+        if ok2:
+            app.logger.info("Printify order %s %s after waiting", pid, flag)
+        else:
+            _alert_ops(snapshot, msg, res2, placed=True)
+    _run_later(later)
+
+
+def _printify_cancel(order, pid, why):
+    _printify_act(order, pid, "cancel", why)
+
+
+def _printify_finish(order, pid):
+    """live: release the held order to production now. Anything else (draft =
+    test mode): cancel it at once - Printify proved it accepts the order, and
+    nothing is produced or charged."""
+    if config.PRINTIFY_MODE != "live":
+        _printify_cancel(order, pid, "test mode, PRINTIFY_MODE=%s" % config.PRINTIFY_MODE)
+    else:
+        _printify_act(order, pid, "release", "live")
+
+
 def _fulfill_swag(order):
+    """Route each swag line to its maker: Printify (apparel), Printful (event goods),
+    Gelato (print), emailed PO (promo).
+
+    Printify goes FIRST and is only put ON HOLD; the other vendors run next; then
+    the Printify order is released (live) or cancelled (test). If another vendor
+    rejects its part, the held Printify order is cancelled, so a failed checkout
+    never leaves half an order in production."""
     for _i in (order.get("items") or []):        # popularity: real orders rank highest
         popularity.ordered(_i.get("id"), _i.get("qty", 1))
-    """Route each swag line to its maker: Gelato (print), Printful (apparel), emailed PO (promo)."""
     items = order.get("items", [])
-    groups = {"gelato": [], "printful": [], "vendor": []}
+    groups = {"gelato": [], "printful": [], "printify": [], "vendor": []}
     for it in items:
         ch = SWAG_BY_ID.get(it.get("id"), {}).get("fulfillment", "vendor")
         groups.get(ch, groups["vendor"]).append(it)
+    pid = None
+    if groups["printify"]:
+        lines = _printify_lines(groups["printify"])
+        st, res = printify.create_order(order["oid"], lines, order.get("_ship", {}))
+        order["printify_result"] = {"status": st, "line_items": len(lines)}
+        if not _vendor_ok(st, res):
+            raise RuntimeError("Printify rejected the order (%s): %s"
+                               % (st, (res or {}).get("error") if isinstance(res, dict) else res))
+        pid = res.get("id") if isinstance(res, dict) else None
+        order["printify_order_id"] = pid
+    try:
+        _fulfill_others(order, groups)
+    except Exception as e:
+        if pid:
+            _printify_cancel(order, pid, "another vendor rejected its part: %s" % e)
+        raise
+    if pid:
+        _printify_finish(order, pid)
+    order["fulfillment_plan"] = {k: len(v) for k, v in groups.items() if v}
+    return order["fulfillment_plan"]
+
+
+def _fulfill_others(order, groups):
+    """Printful, Gelato and the emailed vendor PO (see _fulfill_swag)."""
     # promo / specialty -> emailed PO to the swag vendor
     if groups["vendor"] and config.VENDOR_EMAIL:
         rows = "".join("<li>%s (%s%s) &mdash; logo: %s &times;%s</li>" % (
@@ -222,39 +661,16 @@ def _fulfill_swag(order):
         graph.send_mail("[MMS Swag PO] %s - %s" % (order["oid"], order["orderer"]),
                         html, [config.VENDOR_EMAIL], cc=[config.NOTIFY_EMAIL])
     if groups["printful"] and config.PRINTFUL_ENABLED:
-        pf_items = []
-        for i in groups["printful"]:
-            pf = SWAG_BY_ID.get(i.get("id"), {}).get("printful", {})
-            pid = pf.get("product_id")
-            logo_key = branding.item_valid_logo(SWAG_BY_ID.get(i.get("id")), i.get("color"), i.get("logo"))
-            color = (pf.get("color_map") or {}).get(i.get("color"), i.get("color"))
-            vid = printful.resolve_variant(pid, color, i.get("size")) if pid else None
-            if vid:
-                # Use the SAME placement + position the storefront mockup was
-                # rendered with (frozen into the catalog by
-                # `gen_products.py printspec`), so the printed garment matches
-                # the preview. Without these Printful auto-fits the artwork to
-                # the whole print area — e.g. a 12" tee print vs the 7.7" shown.
-                f = {"type": pf.get("print_placement") or "default",
-                     "url": branding.item_logo_url(SWAG_BY_ID.get(i.get("id")), logo_key)}
-                if pf.get("print_position"):
-                    f["position"] = pf["print_position"]
-                it_item = {"variant_id": vid, "quantity": int(i.get("qty", 1)), "files": [f]}
-                if SWAG_BY_ID.get(i.get("id"), {}).get("decoration") == "embroidery":
-                    # The option id is PLACEMENT-specific (thread_colors_chest_left,
-                    # thread_colors_front_large, ...) and the value must come from
-                    # Printful's fixed thread palette — either wrong is a hard 400.
-                    it_item["options"] = [{"id": pf.get("thread_option") or "thread_colors",
-                                           "value": branding.printful_threads(logo_key)}]
-                pf_items.append(it_item)
+        pf_items, rcpt = _printful_parts(order, groups["printful"])
         if pf_items:
-            sh = order.get("_ship", {})
-            rcpt = {"name": (sh.get("firstName","") + " " + sh.get("lastName","")).strip() or "MMS Team",
-                    "address1": sh.get("addressLine1",""), "city": sh.get("city",""),
-                    "state_code": sh.get("state",""), "country_code": (sh.get("country") or "US"),
-                    "zip": sh.get("postCode",""), "email": sh.get("email",""), "phone": sh.get("phone","")}
             st, _res = printful.create_order(pf_items, rcpt)
             order["printful_result"] = {"status": st, "line_items": len(pf_items)}
+            if not _vendor_ok(st, _res):
+                raise RuntimeError("Printful rejected the order (%s): %s"
+                                   % (st, (_res or {}).get("error") if isinstance(_res, dict) else _res))
+            _costs = ((_res or {}).get("result") or {}).get("costs") if isinstance(_res, dict) else None
+            if isinstance(_costs, dict) and _costs.get("total") not in (None, ""):
+                order["printful_result"]["charged"] = _num(_costs.get("total"))
     if groups["gelato"]:
         g_items = []; n = 0
         for i in groups["gelato"]:
@@ -272,28 +688,41 @@ def _fulfill_swag(order):
             payload = gelato.build_order_payload(order["oid"], sh.get("email") or "mms", g_items, sh)
             st, _r = gelato.create_order(payload)
             order["gelato_result"] = {"status": st, "line_items": len(g_items)}
-    # gelato / printful lines are dispatched once product UIDs + artwork + keys are in place
-    order["fulfillment_plan"] = {k: len(v) for k, v in groups.items() if v}
-    return order["fulfillment_plan"]
+            if not _vendor_ok(st, _r):
+                raise RuntimeError("Gelato rejected the order (%s): %s"
+                                   % (st, (_r or {}).get("error") if isinstance(_r, dict) else _r))
+    return groups
 
 
 def _finalize_paid(oid, session=None):
     """Fulfill a personal-card order once Stripe has confirmed payment.
     Idempotent: safe to call from both the webhook and the success redirect;
     the `fulfilled` flag guarantees the order is only placed (and logged) once.
-    Personal-card orders create NO accounting receipt (matches the demo path)."""
+    The employee is emailed their receipt (cc accounting) once the vendor accepts."""
     o = _load_pending(oid)
     if not o or o.get("payment") != "personal":
         return None
     if o.get("fulfilled"):
         return o
+    if not _claim(oid):            # the webhook and the success redirect can race
+        return _load_pending(oid) or o
     o["status"] = "paid"
     o["fulfilled"] = True
     if session is not None:
         o["stripe_session_id"] = session.get("id", o.get("stripe_session_id", ""))
         if session.get("payment_intent"):
             o["stripe_payment_intent"] = session.get("payment_intent")
-    _fulfill_swag(o)
+    try:
+        _fulfill_swag(o)
+    except Exception as e:
+        # They PAID but the vendor said no: a human must refund. Never silent.
+        app.logger.exception("paid order %s could not be fulfilled", oid)
+        o["status"] = "paid_not_fulfilled"
+        _save_pending(o); _log(o)
+        _alert_ops(o, "the swag vendor (customer already PAID by card - refund needed)", e)
+        return o
+    _reconcile_personal(o)                         # vendor charged less -> refund; more -> ops
+    _send_receipts([o])                            # the employee paid: their receipt
     _save_pending(o)
     _log(o)
     return o
@@ -390,9 +819,13 @@ def cart():
 
 
 # ---------------- public files (Gelato fetches these; keep unauthenticated) ----------------
-@app.route("/files/<path:name>")
+@app.route("/files/<name>")
 def files(name):
-    return send_from_directory(config.FILES_DIR, name)
+    # ONLY business-card PDFs. Order records, outbox mail etc. live elsewhere and
+    # are never reachable here (they hold names, addresses and emails).
+    if not re.fullmatch(r"[A-Za-z0-9_-]+\.pdf", name or ""):
+        abort(404)
+    return send_from_directory(config.PRINT_DIR, name)
 
 @app.route("/flyerpdf/<cid>")
 def flyerpdf(cid):
@@ -411,8 +844,41 @@ def card_front_png():
     png = card_render.front_png_bytes(emp, scale=2)
     return Response(png, mimetype="image/png", headers={"Cache-Control": "no-store"})
 
+def _maybe_sweep():
+    """Send today's anniversary emails, at most once a day. The GitHub keep-alive
+    pings /health every morning, so no separate scheduler is needed. Runs in the
+    background so the ping stays fast; if Microsoft 365 can't be reached, the
+    day's claim is dropped so the next ping tries again."""
+    if not config.AUTH_ENABLED:
+        return
+    key = "anniv-sweep-" + anniversary._today().isoformat()
+    if not _claim(key):
+        return
+    claim = os.path.join(config.PENDING_DIR, key + ".claim")
+
+    def run():
+        try:
+            res = anniversary.sweep()
+            app.logger.info("anniversary sweep: ok=%s sent=%d failed=%d missing_hire_date=%d",
+                            res.get("ok"), len(res.get("sent", [])), len(res.get("failed", [])),
+                            len(res.get("missing_hire_date", [])))
+            if not res.get("ok"):
+                os.remove(claim)
+        except Exception:
+            app.logger.exception("anniversary sweep failed")
+            try:
+                os.remove(claim)
+            except OSError:
+                pass
+    threading.Thread(target=run, daemon=True).start()
+
+
 @app.route("/health")
 def health():
+    try:
+        _maybe_sweep()
+    except Exception:
+        app.logger.exception("could not start the anniversary sweep")
     return jsonify(ok=True, mode=config.GELATO_MODE, base=config.PUBLIC_BASE_URL,
                    auth=config.AUTH_ENABLED)
 
@@ -440,9 +906,32 @@ def quote_print():
     print_lines, _swag, err = _split_cart(raw, u.get("role", config.DEFAULT_ROLE))
     if err:
         return jsonify(ok=False, error=err), 400
-    q = gelato.quote_summary(_oid("QPRN"), _print_quote_products(print_lines), ship)
+    q = gelato.quote_summary(_oid("QPRN"), _print_quote_products(print_lines), ship,
+                             pick=body.get("ship_method"))
     return jsonify(dict(q, lines=len(print_lines),
                         units=sum(l["qty"] for l in print_lines)))
+
+
+@app.route("/api/quote/swag", methods=["POST"])
+@auth.login_required
+def quote_swag():
+    """The exact amount an employee's OWN card pays for the swag in the cart:
+    the vendor's charge for this order (items, shipping, fees, sales tax to
+    this address) plus the card processing fee. Same numbers as the payment."""
+    body = request.get_json(force=True) or {}
+    u = auth.current_user()
+    ship, _nm = _recipient(body.get("ship", {}))
+    if not ship["addressLine1"] or not ship["city"] or not ship["postCode"]:
+        return jsonify(ok=False, error="enter address below"), 400
+    raw = [i for i in (body.get("items") or []) if i.get("type") == "swag"]
+    _p, swag_items, err = _split_cart(raw, u.get("role", config.DEFAULT_ROLE))
+    if err:
+        return jsonify(ok=False, error=err), 400
+    ch, why = _personal_charge(ship, swag_items)
+    if not ch:
+        return jsonify(ok=False, error=why), 502
+    return jsonify(ok=True, total=ch["total"],
+                   parts=[{"label": lbl, "amount": ch[k]} for k, lbl in stripe_pay.CHARGE_PARTS if ch.get(k)])
 
 
 CARD_FIELDS = ("name", "title", "email", "phone", "role", "territory")
@@ -516,8 +1005,8 @@ def _build_print_items(oid, print_lines):
     items = []
     for n, l in enumerate(print_lines, 1):
         if l["kind"] == "card":
-            pdf = "%s-c%d.pdf" % (oid, n)
-            generate_card_pdf(l["emp"], os.path.join(config.FILES_DIR, pdf))
+            pdf = "%s-c%d-%s.pdf" % (oid, n, secrets.token_hex(6))
+            generate_card_pdf(l["emp"], os.path.join(config.PRINT_DIR, pdf))
             url = config.PUBLIC_BASE_URL + "/files/" + pdf
         else:
             url = config.PUBLIC_BASE_URL + "/flyerpdf/" + l["id"]
@@ -532,7 +1021,8 @@ def _place_print_lines(order):
     if not lines:
         return None, None, ""
     items = _build_print_items(order["oid"], lines)
-    return _place_print(order["oid"], order.get("_ship", {}), items)
+    return _place_print(order["oid"], order.get("_ship", {}), items,
+                        shipment_method=order.get("ship_method_uid"))
 
 
 def approver_for(u):
@@ -626,6 +1116,10 @@ def _price_items(raw):
             return None, "%s doesn't come in size %s." % (prod["name"], size or "(none)")
         if not sizes:
             size = ""
+        by_col = prod.get("sizes_by_color")
+        if by_col is not None and size not in (by_col.get(color) or []):
+            return None, ("%s isn't available in %s / %s right now. Please pick another size or colour."
+                          % (prod["name"], color, size))
         out.append({
             "type": "swag", "id": pid,
             "name": prod["name"],                       # catalog name
@@ -687,6 +1181,12 @@ def checkout_all():
     role = u.get("role", config.DEFAULT_ROLE)
     body = request.get_json(force=True)
     ctx = body.get("context", {})
+    if (body.get("payment") == "anniversary" and not _ctx_ok(ctx)
+            and not any(i.get("type") in ("card", "doc") for i in (body.get("items") or []))):
+        # A swag-only order on the anniversary credit is a gift to themselves:
+        # the reason IS the anniversary, so don't make them type one.
+        ctx = {"purpose": "Work anniversary gift", "recipient": (ctx or {}).get("recipient", ""),
+               "justification": "Paid from the employee's work-anniversary credit"}
     if not _ctx_ok(ctx):
         return jsonify(ok=False, error="Please fill in the purpose and the justification."), 400
     ship, nm = _recipient(body.get("ship", {}))
@@ -699,17 +1199,50 @@ def checkout_all():
     if payment == "personal" and swag_items and not body.get("ack_not_reimbursable"):
         return jsonify(ok=False,
                        error="Please acknowledge that personal-card swag is NOT reimbursable."), 400
+    # Settle the personal-card price BEFORE anything is placed, so a mixed cart
+    # never orders the cards and then finds the swag can't be paid for.
+    personal_charge = None
+    if payment == "personal" and swag_items:
+        if stripe_pay.enabled():
+            personal_charge, why = _personal_charge(ship, swag_items)
+            if not personal_charge:
+                return jsonify(ok=False, error=why), 502
+        elif _swag_bills_mms(swag_items):
+            return jsonify(ok=False, error="Paying with your own card isn't switched on yet. "
+                                           "Please choose the company card."), 400
+    # Work-anniversary credit: check it covers the ITEMS before anything is placed.
+    anniv = None
+    if payment == "anniversary" and swag_items:
+        anniv = _anniv_for(u)
+        goods_a = round(sum(i["price"] * i["qty"] for i in swag_items), 2)
+        if not anniv or anniv["remaining"] <= 0:
+            return jsonify(ok=False, error="You don't have anniversary credit to spend right now. "
+                                           "Please choose another way to pay."), 400
+        if goods_a > anniv["remaining"] + 1e-9:
+            return jsonify(ok=False, error=(
+                "Your anniversary credit has %s left and the items in your cart come to %s. Remove "
+                "%s of items to use it - shipping and tax don't count against it."
+                % (_money(anniv["remaining"]), _money(goods_a), _money(goods_a - anniv["remaining"])))), 400
 
     results, oids = [], []
+    to_approve = []        # orders needing approval -> ONE email to the approver
+    placed_now = []        # company-card orders placed now -> ONE receipt to accounting
+    approver = approver_for(u)
 
     # ---------- print half: business cards + documents (always company card) ----------
     if print_lines:
         oid = _oid("PRNT")
-        q = gelato.quote_summary(oid + "-q", _print_quote_products(print_lines), ship)
+        pick = body.get("ship_method") or None
+        q = gelato.quote_summary(oid + "-q", _print_quote_products(print_lines), ship, pick=pick)
+        if pick and q.get("ok") and q.get("method_uid") != pick:
+            # Never silently swap the shipping speed (or price) the orderer chose.
+            return jsonify(ok=False, error="The shipping option you picked is no longer offered "
+                           "for this address. Please choose a shipping option again."), 409
         lines = [{"desc": l["title"], "qty": l["qty"], "line": "-"} for l in print_lines]
         if q.get("ok"):
             lines.append({"desc": "Printing", "qty": "", "line": _money(q["items"])})
-            lines.append({"desc": "Shipping (%s)" % (q.get("method") or "standard"),
+            lines.append({"desc": "Shipping - %s (%s)" % (q.get("method_label") or "Standard",
+                                                         q.get("method") or "carrier"),
                           "qty": "", "line": _money(q["shipping"])})
         qty_total = sum(l["qty"] for l in print_lines)
         store = "Business Cards & Documents" if any(l["kind"] == "card" for l in print_lines) \
@@ -721,20 +1254,29 @@ def checkout_all():
                           total=_money(q["total"]) if q.get("ok") else "priced by printer")
         order["print_lines"] = print_lines
         if q.get("ok"):
-            order["quote"] = q
+            order["quote"] = {k: v for k, v in q.items() if k != "options"}
             order["_total_usd"] = q["total"]
+            order["ship_method_uid"] = q["method_uid"]
         if need:
-            approver = approver_for(u)
-            order["approver_pending"] = approver
-            _save_pending(order); _log(order)
-            sent, _ = _notify_approver(order, approver)
-            results.append({"store": store, "order_id": oid, "status": "pending",
-                            "approver": approver, "notified": sent,
-                            "total": order["total"]})
+            to_approve.append(order)
+            results.append({"store": store, "order_id": oid, "status": "pending", "kind": "print",
+                            "approver": approver, "total": order["total"]})
         else:
             st, res, gid = _place_print_lines(order)
-            _send_receipt(order); _log(order, st, gid)
-            results.append({"store": store, "order_id": oid, "status": "placed",
+            if not _vendor_ok(st, res):
+                # The printer said no. Nothing else in this cart has been
+                # touched yet (print goes first), so stop here: no receipt,
+                # no "placed", and a human is told why.
+                order["status"] = "failed"
+                _log(order, st, gid)
+                _alert_ops(order, "Gelato", (res or {}).get("error") if isinstance(res, dict) else res)
+                return jsonify(ok=False, error="The printer couldn't accept your business cards / "
+                               "documents right now, so nothing was ordered or charged. Please try "
+                               "again in a few minutes - the team has been alerted."), 502
+            order["gelato_order_id"] = gid
+            _log(order, st, gid)
+            placed_now.append(order)
+            results.append({"store": store, "order_id": oid, "status": "placed", "kind": "print",
                             "total": order["total"], "gelato_status": st,
                             "delivery": (q.get("delivery_min"), q.get("delivery_max")) if q.get("ok") else None})
         oids.append(oid)
@@ -753,9 +1295,21 @@ def checkout_all():
         lines.append({"desc": "Shipping (estimated)", "qty": "", "line": _money(shipv)})
 
         if payment == "personal":
-            r = _place_personal_swag(oid, u, units, lines, ctx, ship, nm, swag_items, total_val)
+            r = _place_personal_swag(oid, u, units, lines, ctx, ship, nm, swag_items, total_val,
+                                     charge=personal_charge)
+            r.setdefault("kind", "swag")
             results.append(r)
             oids.append(oid)
+        elif payment == "anniversary":
+            a_order, r = _place_anniversary_swag(oid, u, units, lines, ctx, ship, nm, swag_items,
+                                                 goods, total_val, anniv)
+            if a_order is None and not results:
+                # nothing else in this cart was placed: a plain error, nothing ordered
+                return jsonify(ok=False, error=r.get("note")), (409 if r["status"] == "error" else 502)
+            results.append(r)
+            oids.append(oid)
+            if a_order is not None:
+                placed_now.append(a_order)
         else:
             need, reserved, remaining = swag_needs_approval(role, u.get("email", ""), total_val)
             order = _mk_order("Swag & Apparel", oid, u, "company", units, lines, ctx, ship, nm,
@@ -763,50 +1317,146 @@ def checkout_all():
             order["items"] = swag_items
             order["_total_usd"] = total_val
             if need:
-                approver = approver_for(u)
-                order["approver_pending"] = approver
                 order["over_budget"] = (role == config.ROLE_FSE)
-                _save_pending(order); _log(order)
-                sent, _ = _notify_approver(order, approver)
+                to_approve.append(order)
                 msg = ("This swag order is %s and would exceed your remaining budget (%s)."
                        % (_money(total_val), _money(remaining))) if role == config.ROLE_FSE \
                     else "Swag on the company card needs your manager's approval."
                 results.append({"store": "Swag & Apparel", "order_id": oid, "status": "pending",
-                                "approver": approver, "notified": sent,
+                                "kind": "swag", "approver": approver,
                                 "total": order["total"], "note": msg})
             else:
                 try:
                     _fulfill_swag(order)
-                except Exception:
+                except Exception as e:
                     if reserved:
                         budget.release(u.get("email", ""), total_val, budget.budget_for(role))
                     app.logger.exception("swag fulfillment failed for %s", oid)
-                    return jsonify(ok=False, error="We couldn't submit the swag part of your order "
-                                                   "to the printer. Nothing was charged - please try again."), 502
-                _send_receipt(order); _log(order)
-                results.append({"store": "Swag & Apparel", "order_id": oid, "status": "placed",
-                                "total": order["total"]})
+                    order["status"] = "failed"
+                    _log(order)
+                    _alert_ops(order, "the swag vendor", e)
+                    msg = ("We couldn't submit the swag part of your order to the vendor, so it "
+                           "was not ordered or charged. Please try again - the team has been alerted.")
+                    if not results:
+                        return jsonify(ok=False, error=msg), 502
+                    # The print half already went through — report it honestly
+                    # and keep the swag lines in the cart for a retry.
+                    results.append({"store": "Swag & Apparel", "order_id": oid, "status": "failed",
+                                    "kind": "swag", "total": order["total"], "note": msg})
+                    swag_items = None
+                if swag_items is not None:
+                    _log(order)
+                    placed_now.append(order)
+                    results.append({"store": "Swag & Apparel", "order_id": oid, "status": "placed",
+                                    "kind": "swag", "total": order["total"]})
             oids.append(oid)
+
+    # ONE approval email for everything that needs it, ONE receipt for everything placed.
+    if to_approve:
+        _key, sent = _request_approval(to_approve, approver)
+        for r in results:
+            if r["status"] == "pending":
+                r["notified"] = sent
+    if placed_now:
+        _send_receipts(placed_now)
 
     pending = [r for r in results if r["status"] == "pending"]
     placed = [r for r in results if r["status"] == "placed"]
     stripe_r = next((r for r in results if r.get("checkout_url")), None)
+    # Lines whose half did NOT go through stay in the shopper's cart for a retry.
+    failed_kinds = sorted({r.get("kind") for r in results if r["status"] in ("failed", "error")})
     return jsonify(ok=True, orders=results, order_ids=oids,
-                   any_pending=bool(pending), any_placed=bool(placed),
+                   any_pending=bool(pending), any_placed=bool(placed), failed_kinds=failed_kinds,
+                   live=(config.GELATO_MODE == "live"),
                    checkout_url=(stripe_r or {}).get("checkout_url"),
                    receipt_to=config.ACCOUNTING_EMAIL)
 
 
-def _place_personal_swag(oid, u, units, lines, ctx, ship, nm, items, total_val):
-    """Personal-card swag: Stripe hosted Checkout when configured (fulfilled only
-    after payment), else the safe demo path. Never touches the budget."""
+def _anniv_for(u):
+    """The work-anniversary credit open for this user today, or None. Never
+    raises: if the hire date can't be looked up, no credit is offered."""
+    try:
+        if not u or not u.get("email"):
+            return None
+        if u.get("dev"):                       # DEV mode only: try it via /setanniv/<YYYY-MM-DD>
+            hire = session.get("dev_hire") or config.DEV_HIRE_DATE
+        else:
+            hire = anniversary.hire_date_for(u["email"])
+        return anniversary.status(u["email"], hire)
+    except Exception:
+        app.logger.exception("anniversary lookup failed")
+        return None
+
+
+def _place_anniversary_swag(oid, u, units, lines, ctx, ship, nm, items, goods, total_val, anniv):
+    """Work-anniversary swag (Jayce 2026-11-20): company card, NO approval, never
+    the FSE budget. The credit pays for the ITEMS and is taken atomically, so two
+    orders can't spend the same dollars; MMS pays shipping + tax on top. The
+    credit is given back if the vendor rejects the order.
+    Returns (order or None, result for the shopper)."""
+    store, email = "Swag & Apparel", u.get("email", "")
+    ok, before, after = anniversary.try_spend(email, anniv["key"], goods)
+    if not ok:
+        return None, {"store": store, "order_id": oid, "status": "error", "kind": "swag",
+                      "note": "Your anniversary credit now has %s left (another order just used some). "
+                              "Please adjust your cart." % _money(before or 0)}
+    lines = [dict(l, desc="Shipping (estimated) - paid by MMS") if str(l.get("desc", "")).startswith("Shipping")
+             else dict(l) for l in lines]
+    order = _mk_order(store, oid, u, "anniversary", units, lines, ctx, ship, nm,
+                      status="placed", total=_money(total_val))
+    order["items"] = items
+    order["_total_usd"] = total_val
+    order["anniv"] = {"key": anniv["key"], "used": goods, "remaining": after,
+                      "last_day_h": anniv["last_day_h"], "years": anniv["years"]}
+    try:
+        _fulfill_swag(order)
+    except Exception as e:
+        anniversary.release(email, anniv["key"], goods)
+        app.logger.exception("anniversary swag fulfillment failed for %s", oid)
+        order["status"] = "failed"
+        _log(order)
+        _alert_ops(order, "the swag vendor", e)
+        return None, {"store": store, "order_id": oid, "status": "failed", "kind": "swag",
+                      "total": order["total"],
+                      "note": "The vendor couldn't accept this order, so it wasn't placed and your "
+                              "anniversary credit wasn't used. Please try again - the team has been alerted."}
+    _log(order)
+    return order, {"store": store, "order_id": oid, "status": "placed", "kind": "swag",
+                   "total": order["total"], "paid": "anniversary",
+                   "note": "Paid with your anniversary credit - %s left to spend by %s."
+                           % (_money(after), anniv["last_day_h"])}
+
+
+def _personal_lines(lines, charge):
+    """Receipt lines for a personal-card order: what was bought, then every part
+    of what the employee paid (the catalog's per-item estimates are dropped —
+    the charge uses the vendor's exact numbers)."""
+    out = [dict(l, line="") for l in lines if l.get("qty") not in ("", None)]
+    for key, label in stripe_pay.CHARGE_PARTS:
+        if charge.get(key):
+            out.append({"desc": label, "qty": "", "line": _money(charge[key])})
+    return out
+
+
+def _place_personal_swag(oid, u, units, lines, ctx, ship, nm, items, total_val, charge=None):
+    """Personal-card swag. Never touches the budget, and never costs MMS money:
+      Stripe on -> the employee pays the FULL cost (vendor's exact charge incl.
+                   tax and fees, plus the card fee) first; the order is placed
+                   only after Stripe confirms payment.
+      Stripe off -> allowed only while no swag vendor is live (test mode)."""
     if stripe_pay.enabled():
-        if total_val < 0.50:
+        if charge is None:
+            charge, why = _personal_charge(ship, items)
+            if not charge:
+                return {"store": "Swag & Apparel", "order_id": oid, "status": "error", "note": why}
+        if charge["total"] < 0.50:
             return {"store": "Swag & Apparel", "order_id": oid, "status": "error",
                     "note": "Card checkout needs a total of at least $0.50."}
-        order = _mk_order("Swag & Apparel", oid, u, "personal", units, lines, ctx, ship, nm,
-                          status="awaiting_payment", total=_money(total_val))
+        order = _mk_order("Swag & Apparel", oid, u, "personal", units, _personal_lines(lines, charge),
+                          ctx, ship, nm, status="awaiting_payment", total=_money(charge["total"]))
         order["items"] = items
+        order["charge"] = charge
+        order["_total_usd"] = charge["total"]
         success = (config.PUBLIC_BASE_URL + "/swag/pay/return?oid=" + oid
                    + "&session_id={CHECKOUT_SESSION_ID}")
         cancel = config.PUBLIC_BASE_URL + "/swag/pay/cancel?oid=" + oid
@@ -817,14 +1467,31 @@ def _place_personal_swag(oid, u, units, lines, ctx, ship, nm, items, total_val):
         order["stripe_session_id"] = ref
         _save_pending(order); _log(order)
         return {"store": "Swag & Apparel", "order_id": oid, "status": "awaiting_payment",
-                "checkout_url": url, "total": _money(total_val)}
+                "checkout_url": url, "total": _money(charge["total"])}
+    if _swag_bills_mms(items):
+        # Without Stripe the employee can't pay, so this would be a free order
+        # paid for by MMS. Never.
+        return {"store": "Swag & Apparel", "order_id": oid, "status": "error",
+                "note": "Paying with your own card isn't switched on yet, so this wasn't ordered. "
+                        "Please use the company card."}
     order = _mk_order("Swag & Apparel", oid, u, "personal", units, lines, ctx, ship, nm,
                       status="placed", total=_money(total_val))
     order["items"] = items
-    _fulfill_swag(order); _log(order)
+    order["_total_usd"] = total_val
+    try:
+        _fulfill_swag(order)
+    except Exception as e:
+        app.logger.exception("personal swag fulfillment failed for %s", oid)
+        order["status"] = "failed"
+        _log(order)
+        _alert_ops(order, "the swag vendor", e)
+        return {"store": "Swag & Apparel", "order_id": oid, "status": "error",
+                "note": "The vendor couldn't accept this order, so it was not placed or charged."}
+    _log(order)
+    _send_receipts([order])                       # the employee's receipt (not reimbursable)
     return {"store": "Swag & Apparel", "order_id": oid, "status": "placed",
             "total": _money(total_val), "paid": "personal",
-            "note": "Placed on your personal card - NOT reimbursable."}
+            "note": "Placed on your personal card - NOT reimbursable. Your receipt has been emailed to you."}
 
 
 # ---------------- approvals (signed links from the approver email) ----------------
@@ -834,49 +1501,114 @@ def _approval_page(title, body, color):
 <div style="width:54px;height:54px;border-radius:50%%;background:%s;color:#fff;font-size:30px;line-height:54px;margin:0 auto 16px">&#10003;</div>
 <h2 style="color:#1e2d3b;margin:0 0 8px">%s</h2><p style="color:#6b7884">%s</p></div></body></html>""" % (color, title, body))
 
+def _place_approved(o):
+    """Place ONE approved (already claimed) order with its vendor. Returns True
+    when the vendor accepted it. Sends no receipt: the caller sends ONE receipt
+    for everything approved together."""
+    o["approver"] = o.get("approver_pending", "approver")
+    gstatus, gid, failed = "", "", None
+    if o.get("print_lines"):                       # business cards / documents
+        gstatus, res, gid = _place_print_lines(o)
+        if not _vendor_ok(gstatus, res):
+            failed = ("Gelato", (res or {}).get("error") if isinstance(res, dict) else res)
+        else:
+            o["gelato_order_id"] = gid
+    if o.get("items") and not failed:              # swag
+        try:
+            _fulfill_swag(o)
+        except Exception as e:
+            app.logger.exception("approved swag fulfillment failed for %s", o.get("oid"))
+            failed = ("the swag vendor", e)
+    if failed:
+        o["status"] = "failed"
+        _save_pending(o); _log(o, gstatus, gid)
+        _alert_ops(o, *failed)
+        return False
+    o["status"] = "placed"
+    # Accrue the approved spend against the requester's SWAG budget only now that
+    # the vendor has accepted it. Only FSEs have a budget; print never draws on it.
+    if (o.get("payment") == "company" and o.get("_total_usd") and o.get("items")
+            and budget.budget_for(o.get("role")) is not None):
+        budget.add_spend(o.get("orderer_email", ""), o.get("_total_usd"))
+    _save_pending(o); _log(o, gstatus, gid)
+    return True
+
+
+def _members(rec):
+    """The orders one approval link covers: a group's members, or the order itself.
+    Claims each member so no order can ever be placed or rejected twice."""
+    if not rec.get("group"):
+        return [rec]
+    out = []
+    for oid in rec["group"]:
+        m = _load_pending(oid)
+        if m and m.get("status") == "pending" and _claim(oid):
+            out.append(m)
+    return out
+
+
 @app.route("/approve/<oid>/<sig>")
 def approve(oid, sig):
     if not hmac.compare_digest(sig, _sig(oid)):
         return "Invalid or expired approval link.", 403
-    o = _load_pending(oid)
-    if not o:
+    rec = _load_pending(oid)
+    if not rec:
         return "This order was not found.", 404
-    if o.get("status") != "pending":
-        return _approval_page("Already processed", "Order %s is already %s." % (oid, o.get("status")), "#5b6b78")
-    o["status"] = "placed"
-    o["approver"] = o.get("approver_pending", "approver")
-    # Accrue the approved spend against the requester's SWAG budget. Only FSEs
-    # have a budget, and only swag draws on it — print orders don't.
-    if (o.get("payment") == "company" and o.get("_total_usd") and o.get("items")
-            and budget.budget_for(o.get("role")) is not None):
-        budget.add_spend(o.get("orderer_email", ""), o.get("_total_usd"))
-    gstatus, gid = "", ""
-    if o.get("print_lines"):                       # business cards / documents
-        gstatus, _res, gid = _place_print_lines(o)
-    if o.get("items"):                             # swag
-        _fulfill_swag(o)
-    _send_receipt(o)
-    _save_pending(o)
-    _log(o, gstatus, gid)
-    return _approval_page("Approved", "Order %s approved and placed. Receipt sent to accounting." % oid, "#2f7a34")
+    if rec.get("status") != "pending":
+        return _approval_page("Already processed", "Order %s is already %s." % (oid, rec.get("status")), "#5b6b78")
+    if not _claim(oid):
+        # Another click (double-click, or a second approver) is already placing it.
+        return _approval_page("Already processed", "Order %s is already being placed." % oid, "#5b6b78")
+    placed, failed = [], []
+    for m in _members(rec):
+        (placed if _place_approved(m) else failed).append(m)
+    if rec.get("group"):
+        rec["status"] = "processed"
+        rec["approver"] = rec.get("approver_pending", "approver")
+        _save_pending(rec)
+    if placed:
+        _send_receipts(placed)                     # ONE receipt for everything approved
+        for m in placed:
+            _save_pending(m)
+    listing = "<br>".join("%s (%s): <b>%s</b>" % (m["store"], m["oid"], "placed" if m in placed else "NOT placed")
+                          for m in placed + failed)
+    if failed and not placed:
+        return _approval_page("Approved, but not placed",
+                              "The vendor couldn't accept %s, so nothing was produced or charged. "
+                              "The team has been alerted and will follow up." % listing, "#c8102e")
+    if failed:
+        return _approval_page("Approved, partly placed",
+                              "%s<br>The team has been alerted about the part that was not placed." % listing, "#b8860b")
+    return _approval_page("Approved", "%s<br>Receipt sent to accounting." % listing, "#2f7a34")
+
 
 @app.route("/reject/<oid>/<sig>")
 def reject(oid, sig):
     if not hmac.compare_digest(sig, _sig(oid)):
         return "Invalid or expired approval link.", 403
-    o = _load_pending(oid)
-    if not o:
+    rec = _load_pending(oid)
+    if not rec:
         return "This order was not found.", 404
-    if o.get("status") != "pending":
-        return _approval_page("Already processed", "Order %s is already %s." % (oid, o.get("status")), "#5b6b78")
-    o["status"] = "rejected"
-    o["approver"] = o.get("approver_pending", "approver")
-    _save_pending(o)
-    _log(o)
-    graph.send_mail("[MMS Order] Your swag order %s was not approved" % oid,
-                    "<p>Your order %s was not approved. Please reach out to your manager for details.</p>" % oid,
-                    [o["orderer_email"]])
-    return _approval_page("Rejected", "Order %s was rejected. The requester has been notified." % oid, "#c8102e")
+    if rec.get("status") != "pending":
+        return _approval_page("Already processed", "Order %s is already %s." % (oid, rec.get("status")), "#5b6b78")
+    if not _claim(oid):
+        return _approval_page("Already processed", "Order %s is already being processed." % oid, "#5b6b78")
+    rejected = []
+    for m in _members(rec):
+        m["status"] = "rejected"
+        m["approver"] = m.get("approver_pending", "approver")
+        _save_pending(m)
+        _log(m)
+        rejected.append(m)
+    if rec.get("group"):
+        rec["status"] = "rejected"
+        _save_pending(rec)
+    ids = ", ".join(m["oid"] for m in rejected) or oid
+    what = " + ".join(m["store"] for m in rejected) or "order"
+    graph.send_mail("[MMS Order] Your order %s was not approved" % ids,
+                    "<p>Your %s order (%s) was not approved. Please reach out to your manager for details.</p>"
+                    % (what, ids), [rec.get("orderer_email", "")])
+    return _approval_page("Rejected", "Order %s was rejected. The requester has been notified." % ids, "#c8102e")
 
 
 # ---------------- Stripe (personal-card swag checkout) ----------------
@@ -979,6 +1711,32 @@ def admin_printful():
         return jsonify(status=status, what=what, data=data)
     status, data = printful.catalog_products(limit=int(request.args.get("limit", "100")))
     return jsonify(status=status, what=what, data=data)
+
+
+@app.route("/admin/anniversaries")
+def admin_anniversaries():
+    """Token-gated. Who has an open anniversary credit, who is MISSING a hire
+    date in Microsoft 365 (they'd never get one), and what today's sweep would
+    email. Dry by default; &run=1 actually sends (idempotent - never twice)."""
+    if request.args.get("token") != os.environ.get("ADMIN_TOKEN", "mms-discover"):
+        abort(403)
+    res = anniversary.sweep(dry=request.args.get("run") != "1")
+    res["settings"] = {"credit_usd": config.ANNIV_CREDIT_USD, "window_days": config.ANNIV_WINDOW_DAYS,
+                       "reminder_days": config.ANNIV_REMINDER_DAYS, "timezone": config.LOCAL_TZ}
+    return jsonify(res)
+
+
+@app.route("/setanniv/<d>")
+def setanniv(d):
+    """DEV mode only: pretend the demo user was hired on <YYYY-MM-DD> to try the
+    anniversary credit ('clear' to stop). Does nothing when sign-in is on."""
+    if config.AUTH_ENABLED:
+        abort(404)
+    if d in ("clear", "reset", "off"):
+        session.pop("dev_hire", None)
+    elif anniversary.parse_hire(d):
+        session["dev_hire"] = d
+    return redirect(request.args.get("next") or "/swag")
 
 
 @app.route("/admin/budget")

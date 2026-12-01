@@ -1,0 +1,306 @@
+"""
+Work-anniversary swag credit (Jayce, 2026-11-20).
+
+Every employee (manager, FSE or employee alike) gets config.ANNIV_CREDIT_USD
+($75) on each work anniversary to spend on anything in the swag store:
+
+  * company card, NO manager approval, NO personal card;
+  * the credit pays for the ITEMS. MMS covers shipping and sales tax on top,
+    even when that takes the order past $75. Items beyond the remaining credit
+    can't be paid with it;
+  * USE IT OR LOSE IT: it can be spent for ANNIV_WINDOW_DAYS (30) days from the
+    anniversary, across any number of orders. Whatever is left then expires.
+    No stacking or carry-over: each anniversary is its own $75;
+  * the first anniversary is one year after the hire date, which comes from the
+    employee's Microsoft 365 profile (employeeHireDate). Hired Feb 29 -> the
+    anniversary is Feb 28 in non-leap years.
+
+Ledger (ANNIV_STORE):  {email: {"<anniversary date>": {"spent": $, "sent": [...]}}}
+try_spend() is the ONLY safe way to spend: it checks and takes the credit in ONE
+locked step (same discipline as budget.try_reserve — gunicorn runs several
+workers, so "is there room?" then "take it" as two steps could overspend).
+"""
+import os, json, time, datetime
+import config, graph
+from budget import _FileLock
+
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+STORE = config.ANNIV_STORE
+_LOCK = STORE + ".lock"
+_HIRE_LOCK = config.HIRE_CACHE + ".lock"
+HIRE_TTL = 12 * 3600          # ask Microsoft 365 about a person at most twice a day
+
+
+# ---------------- dates ----------------
+def _today():
+    """Today's date where MMS is (anniversaries are calendar days, not instants)."""
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.datetime.now(ZoneInfo(config.LOCAL_TZ)).date()
+    except Exception:               # no tz database (bare Windows dev box): US Central standard
+        return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=6)).date()
+
+
+def human(d):
+    return "%s %d, %d" % (MONTHS[d.month - 1], d.day, d.year)
+
+
+def parse_hire(v):
+    """employeeHireDate ("2019-03-15T00:00:00Z") -> date(2019, 3, 15). Uses the
+    calendar date as stored, never shifted by time zone: HR enters a date."""
+    if not v:
+        return None
+    if isinstance(v, datetime.datetime):
+        return v.date()
+    if isinstance(v, datetime.date):
+        return v
+    try:
+        return datetime.date.fromisoformat(str(v).strip()[:10])
+    except ValueError:
+        return None
+
+
+def anniversary_in(hire, year):
+    try:
+        return hire.replace(year=year)
+    except ValueError:                          # Feb 29 hire in a non-leap year
+        return datetime.date(year, 2, 28)
+
+
+def window(hire, today=None):
+    """The credit window open TODAY for someone hired on `hire`, or None.
+    {start, last_day (inclusive), years, key}."""
+    today = today or _today()
+    hire = parse_hire(hire)
+    if not hire or hire >= today:
+        return None
+    for year in (today.year, today.year - 1):    # a window can span New Year
+        if year <= hire.year:
+            continue                             # no anniversary before the first full year
+        start = anniversary_in(hire, year)
+        if start > today:
+            continue                             # this year's hasn't happened yet: try last year's
+        last = start + datetime.timedelta(days=config.ANNIV_WINDOW_DAYS - 1)
+        if today <= last:
+            return {"start": start, "last_day": last, "years": year - hire.year,
+                    "key": start.isoformat()}
+        return None                              # the latest window has closed: use it or lose it
+    return None
+
+
+# ---------------- ledger ----------------
+def _e(email):
+    return (email or "").strip().lower()
+
+
+def _load(path=None):
+    try:
+        with open(path or STORE) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save(d, path=None):
+    path = path or STORE
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())                     # money data: on disk before the swap
+    os.replace(tmp, path)                        # atomic: never a torn file
+
+
+def _rec(d, email, key):
+    r = d.setdefault(email, {}).setdefault(key, {})
+    r.setdefault("spent", 0.0)
+    r.setdefault("sent", [])
+    return r
+
+
+def spent(email, key):
+    r = _load().get(_e(email), {}).get(key) or {}
+    return round(float(r.get("spent", 0.0)), 2)
+
+
+def status(email, hire, today=None):
+    """The open credit for the UI / checkout, or None when none is open today."""
+    today = today or _today()
+    w = window(hire, today)
+    if not w or not _e(email):
+        return None
+    s = spent(email, w["key"])
+    return {"credit": config.ANNIV_CREDIT_USD, "spent": s,
+            "remaining": round(max(0.0, config.ANNIV_CREDIT_USD - s), 2),
+            "key": w["key"], "years": w["years"],
+            "start": w["start"].isoformat(), "last_day": w["last_day"].isoformat(),
+            "last_day_h": human(w["last_day"]), "days_left": (w["last_day"] - today).days + 1}
+
+
+def try_spend(email, key, amount):
+    """Atomically take `amount` of the credit for the anniversary `key`.
+    Returns (ok, remaining_before, remaining_after); nothing is written when
+    the amount doesn't fit."""
+    e, amt = _e(email), round(float(amount or 0), 2)
+    if not e or not key or amt <= 0:
+        return False, None, None
+    with _FileLock(_LOCK):
+        d = _load()
+        r = _rec(d, e, key)
+        before = round(config.ANNIV_CREDIT_USD - float(r["spent"]), 2)
+        if amt > before + 1e-9:
+            return False, before, before
+        r["spent"] = round(float(r["spent"]) + amt, 2)
+        _save(d)
+        return True, before, round(before - amt, 2)
+
+
+def release(email, key, amount):
+    """Give credit back when an order fails after the credit was taken."""
+    e, amt = _e(email), round(float(amount or 0), 2)
+    if not e or not key or amt <= 0:
+        return
+    with _FileLock(_LOCK):
+        d = _load()
+        r = _rec(d, e, key)
+        r["spent"] = round(max(0.0, float(r["spent"]) - amt), 2)
+        _save(d)
+
+
+def _claim_notice(email, key, kind):
+    """Mark an email as sent BEFORE sending (True = this caller won), so two
+    sweeps can never both send it."""
+    with _FileLock(_LOCK):
+        d = _load()
+        r = _rec(d, _e(email), key)
+        if kind in r["sent"]:
+            return False
+        r["sent"].append(kind)
+        _save(d)
+        return True
+
+
+def _unclaim_notice(email, key, kind):
+    with _FileLock(_LOCK):
+        d = _load()
+        r = _rec(d, _e(email), key)
+        if kind in r["sent"]:
+            r["sent"].remove(kind)
+            _save(d)
+
+
+def sent_notices(email, key):
+    return list((_load().get(_e(email), {}).get(key) or {}).get("sent", []))
+
+
+# ---------------- hire dates (Microsoft 365) ----------------
+def _cache_put(entries):
+    with _FileLock(_HIRE_LOCK):
+        c = _load(config.HIRE_CACHE)
+        c.update(entries)
+        _save(c, config.HIRE_CACHE)
+
+
+def hire_date_for(email):
+    """This person's hire date from their Microsoft 365 profile, or None.
+    Asked at most every HIRE_TTL per person; when Microsoft 365 can't be reached
+    the last known value is used (and None if there never was one)."""
+    e = _e(email)
+    if not e:
+        return None
+    hit = _load(config.HIRE_CACHE).get(e)
+    if hit and time.time() - float(hit.get("at", 0)) < HIRE_TTL:
+        return parse_hire(hit.get("hire"))
+    asked, hire = graph.user_hire_date(e)
+    if asked:
+        _cache_put({e: {"hire": hire, "at": time.time()}})
+        return parse_hire(hire)
+    return parse_hire((hit or {}).get("hire"))
+
+
+# ---------------- the daily email sweep ----------------
+def _first(name):
+    return (name or "").split(" ")[0] or "there"
+
+
+def email_for(kind, name, st):
+    """(subject, html) for the 'credit is open' or 'expiring soon' email."""
+    shop = config.PUBLIC_BASE_URL.rstrip("/") + "/swag"
+    amt = "$%.2f" % st["remaining"] if st["remaining"] % 1 else "$%d" % st["remaining"]
+    btn = ('<p style="margin:18px 0"><a href="%s" style="background:#c8102e;color:#fff;padding:11px 20px;'
+           'border-radius:8px;text-decoration:none;font-weight:700">Shop the MMS store</a></p>' % shop)
+    how = ("At checkout choose <b>Anniversary credit</b>. It pays for the items; shipping and tax are on MMS. "
+           "No approval needed, and you can split it across several orders.")
+    if kind == "start":
+        subj = "Happy work anniversary, %s! You have %s to spend in the MMS store" % (_first(name), amt)
+        lead = ("<h2 style='color:#1e2d3b;margin:0 0 8px'>Happy %d-year work anniversary, %s!</h2>"
+                "<p>Thank you for everything you do. To celebrate, you have <b>%s</b> to spend on anything "
+                "you like in the MMS swag store &mdash; on the company.</p>"
+                % (st["years"], _first(name), amt))
+    else:
+        subj = "Reminder: your %s anniversary credit expires %s" % (amt, st["last_day_h"])
+        lead = ("<h2 style='color:#1e2d3b;margin:0 0 8px'>Your anniversary credit expires soon</h2>"
+                "<p>Hi %s &mdash; you still have <b>%s</b> to spend in the MMS swag store, but only for "
+                "<b>%d more day%s</b>.</p>" % (_first(name), amt, st["days_left"],
+                                               "" if st["days_left"] == 1 else "s"))
+    html = ("<div style='font-family:Arial,sans-serif;color:#22303c;max-width:600px'>%s"
+            "<p style='background:#fdecee;border:1px solid #f3c2c9;color:#8a1020;padding:10px 14px;"
+            "border-radius:8px'><b>Use it by %s.</b> It's use it or lose it: whatever is left after that "
+            "day expires.</p><p>%s</p>%s</div>" % (lead, st["last_day_h"], how, btn))
+    return subj, html
+
+
+def _send(kind, user, st):
+    subj, html = email_for(kind, user.get("name"), st)
+    ok, _ = graph.send_mail(subj, html, [user["email"]])
+    return ok
+
+
+def sweep(today=None, users=None, send=None, dry=False):
+    """Run once a day: email each person whose credit just opened, and remind
+    anyone with credit left when ANNIV_REMINDER_DAYS remain. Catches up on days
+    it missed (inside the window). Idempotent: each email is claimed in the
+    ledger before it's sent, and un-claimed if sending fails so the next run
+    retries. dry=True reports what it WOULD send, touching nothing.
+    Returns a summary (no hire dates in it)."""
+    today = today or _today()
+    send = send or _send
+    if users is None:
+        ok, users = graph.list_users_hire_dates()
+        if not ok:
+            return {"ok": False, "error": "couldn't list users from Microsoft 365"}
+    if not dry:
+        _cache_put({u["email"]: {"hire": u.get("hire"), "at": time.time()} for u in users if u.get("email")})
+    out = {"ok": True, "date": today.isoformat(), "people": len(users),
+           "missing_hire_date": [], "open_credits": [], "sent": [], "failed": []}
+    for u in users:
+        if not parse_hire(u.get("hire")):
+            out["missing_hire_date"].append(u["email"])
+            continue
+        st = status(u["email"], u["hire"], today)
+        if not st:
+            continue
+        out["open_credits"].append({"email": u["email"], "remaining": st["remaining"],
+                                    "expires": st["last_day"]})
+        if st["remaining"] <= 0:
+            continue
+        done = sent_notices(u["email"], st["key"])
+        if st["days_left"] <= config.ANNIV_REMINDER_DAYS:
+            kind = None if "reminder" in done else "reminder"
+        else:
+            kind = None if "start" in done else "start"
+        if kind and dry:
+            out["sent"].append({"email": u["email"], "kind": kind, "dry_run": True})
+            continue
+        if not kind or not _claim_notice(u["email"], st["key"], kind):
+            continue
+        if kind == "reminder" and "start" not in done:
+            _claim_notice(u["email"], st["key"], "start")   # the reminder says it all
+        if send(kind, u, st):
+            out["sent"].append({"email": u["email"], "kind": kind})
+        else:
+            _unclaim_notice(u["email"], st["key"], kind)
+            out["failed"].append({"email": u["email"], "kind": kind})
+    return out

@@ -2,9 +2,8 @@
 {% block title %}Print Materials & Documents - MMS{% endblock %}
 {% block content %}
 <div class="wrap">
-  <div class="subhead"><a href="/"><button class="back">&larr; Hub</button></a>
-    <h2>Print Materials &amp; Documents</h2><span class="sub">approved MMS &amp; Signal collateral &middot; company card only &middot; max {{ doc_max }} sheets each</span>
-    <a href="/cart" style="margin-left:auto"><button class="cartbtn">Cart <span class="badge" data-cart-count style="display:none">0</span></button></a></div>
+  <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><span>Documents</span></nav>
+    <h2>Documents &amp; Literature</h2><span class="sub">Approved MMS &amp; Signal collateral &middot; company card &middot; up to {{ doc_max }} of each</span></div></div>
 
   {% include "_rules_callout.html" %}
 

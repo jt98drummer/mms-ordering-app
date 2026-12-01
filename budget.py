@@ -89,9 +89,11 @@ try:                                   # POSIX (Render/Linux)
     import fcntl
 
     class _FileLock(object):
+        def __init__(self, path=None):                # other ledgers pass their own lock file
+            self.path = path or _LOCK_PATH
         def __enter__(self):
-            os.makedirs(os.path.dirname(_LOCK_PATH) or ".", exist_ok=True)
-            self.f = open(_LOCK_PATH, "a+")
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            self.f = open(self.path, "a+")
             fcntl.flock(self.f.fileno(), fcntl.LOCK_EX)
             return self
         def __exit__(self, *exc):
@@ -103,9 +105,11 @@ except ImportError:                    # Windows (local dev)
     import msvcrt
 
     class _FileLock(object):
+        def __init__(self, path=None):                # other ledgers pass their own lock file
+            self.path = path or _LOCK_PATH
         def __enter__(self):
-            os.makedirs(os.path.dirname(_LOCK_PATH) or ".", exist_ok=True)
-            self.f = open(_LOCK_PATH, "a+")
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            self.f = open(self.path, "a+")
             while True:
                 try:
                     msvcrt.locking(self.f.fileno(), msvcrt.LK_LOCK, 1)

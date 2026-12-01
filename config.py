@@ -3,7 +3,7 @@ MMS Order App - configuration.
 All settings come from environment variables so no secrets live in code.
 Copy .env.example to .env and fill in your values, OR set env vars in your host.
 """
-import os
+import os, re
 
 # Local dev convenience: load a .env sitting next to this file so the keys
 # documented in .env.example actually take effect when running `python app.py`.
@@ -17,7 +17,14 @@ def _load_dotenv():
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                    v = v[1:-1]                       # quoted: taken literally
+                else:
+                    # unquoted: drop an inline "   # comment" (as .env.example uses),
+                    # which would otherwise BECOME the value (e.g. a bogus webhook secret)
+                    v = re.split(r"(?:^|\s+)#", v, maxsplit=1)[0].strip()
+                os.environ.setdefault(k.strip(), v)
     except FileNotFoundError:
         pass
     except Exception:
@@ -118,12 +125,29 @@ STRIPE_SECRET_KEY      = _get("STRIPE_SECRET_KEY", "")
 STRIPE_PUBLISHABLE_KEY = _get("STRIPE_PUBLISHABLE_KEY", "")
 STRIPE_WEBHOOK_SECRET  = _get("STRIPE_WEBHOOK_SECRET", "")
 STRIPE_ENABLED         = bool(STRIPE_SECRET_KEY)
+# Stripe's card fee. On a personal-card order the EMPLOYEE pays it (Jayce
+# 2026-11-17: they pay everything associated with the purchase, MMS nothing),
+# grossed up so MMS still nets the vendor's full charge after Stripe's cut.
+# Stripe's standard US pricing; change these if your Stripe account differs.
+STRIPE_FEE_PCT         = float(_get("STRIPE_FEE_PCT", "2.9"))
+STRIPE_FEE_FIXED       = float(_get("STRIPE_FEE_FIXED", "0.30"))
 
 # --- Printful (ALL apparel: print + embroidery) ---
 PRINTFUL_API_KEY = _get("PRINTFUL_API_KEY", "")
 PRINTFUL_MODE    = _get("PRINTFUL_MODE", "dry").lower()   # dry | draft | live
 PRINTFUL_ENABLED = bool(PRINTFUL_API_KEY)
 PRINTFUL_STORE_ID = _get("PRINTFUL_STORE_ID", "")   # account-level token needs a store id
+
+# --- Printify (apparel, Jayce 2026-12-01 picks) ---
+# dry   = no API call
+# draft = create the order (proves Printify accepts it) then CANCEL it at once.
+#         Printify auto-sends on-hold API orders to production after its approval
+#         delay (24 h default), so a held order is NOT a safe draft.
+# live  = create + send to production immediately (charged to the card on file)
+PRINTIFY_API_KEY = _get("PRINTIFY_API_KEY", "").strip()
+PRINTIFY_MODE    = _get("PRINTIFY_MODE", "dry").lower()
+PRINTIFY_SHOP_ID = _get("PRINTIFY_SHOP_ID", "")       # blank = the account's first shop
+PRINTIFY_ENABLED = bool(PRINTIFY_API_KEY)
 
 # --- Promo/other swag vendor (emailed PO for items neither Gelato nor Printful makes) ---
 VENDOR_EMAIL = _get("VENDOR_EMAIL", "")
@@ -140,4 +164,26 @@ OUTBOX_DIR = os.path.join(FILES_DIR, "outbox")
 # Defaults to FILES_DIR so local dev is unchanged.
 DATA_DIR    = _get("DATA_DIR", FILES_DIR)
 PENDING_DIR = os.path.join(DATA_DIR, "pending")
+# Business-card PDFs the printer downloads AFTER the order is created. They must
+# outlive a restart/spin-down (so: the persistent disk), and /files serves ONLY
+# the PDFs in here — never order data.
+PRINT_DIR   = os.path.join(DATA_DIR, "print")
+ORDERS_DIR  = os.path.join(DATA_DIR, "orders")      # vendor payload + response per order (private)
+ORDER_LOG   = os.path.join(DATA_DIR, "orders.csv")  # durable audit log of every order
+# Who hears about it when a vendor rejects an order (so it never fails silently).
+OPS_EMAIL   = _get("OPS_EMAIL", "").strip() or NOTIFY_EMAIL   # blank = NOTIFY_EMAIL
 BUDGET_STORE = _get("BUDGET_STORE", os.path.join(DATA_DIR, "budgets.json"))
+
+# --- Work-anniversary credit (Jayce 2026-11-20) ---
+# Every employee, any role, gets ANNIV_CREDIT_USD on each work anniversary to
+# spend on swag: company card, no approval, no personal card. It pays for the
+# ITEMS; MMS covers shipping + sales tax on top. USE IT OR LOSE IT: it can be
+# spent over ANNIV_WINDOW_DAYS days, across any number of orders, then expires.
+# Hire dates come from each person's Microsoft 365 profile (employeeHireDate).
+ANNIV_CREDIT_USD    = float(_get("ANNIV_CREDIT_USD", "75"))
+ANNIV_WINDOW_DAYS   = int(_get("ANNIV_WINDOW_DAYS", "30"))
+ANNIV_REMINDER_DAYS = int(_get("ANNIV_REMINDER_DAYS", "7"))   # "N days left" reminder email
+LOCAL_TZ            = _get("LOCAL_TZ", "America/Chicago")     # what "today" means for anniversaries
+DEV_HIRE_DATE       = _get("DEV_HIRE_DATE", "")               # DEV mode only: YYYY-MM-DD to try it out
+ANNIV_STORE         = _get("ANNIV_STORE", os.path.join(DATA_DIR, "anniversary.json"))
+HIRE_CACHE          = os.path.join(DATA_DIR, "hire_dates.json")

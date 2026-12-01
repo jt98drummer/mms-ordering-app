@@ -34,27 +34,62 @@ def _client():
     return stripe
 
 
+# The parts of a personal-card charge, in the order the employee sees them —
+# on the cart, on Stripe's payment page and on their receipt. The employee pays
+# ALL of it (Jayce 2026-11-17): the vendor's exact charge to MMS for the order
+# plus the card processing fee, so MMS pays nothing.
+CHARGE_PARTS = [
+    ("items", "Items"),
+    ("shipping", "Shipping"),
+    ("setup", "Embroidery setup (vendor fee)"),
+    ("other", "Other vendor fees"),
+    ("tax", "Sales tax"),
+    ("card_fee", "Card processing fee"),
+]
+
+
 def _line_items(order):
-    """Build Stripe Checkout line_items from the raw swag items on the order.
-    Skips any zero-priced line (Stripe rejects $0 line items)."""
+    """Stripe Checkout line_items for a personal-card order, built ONLY from the
+    order's `charge` breakdown (see app._personal_charge). No breakdown -> no
+    line items -> no checkout: we never charge an employee a guessed amount.
+    Zero parts are skipped (Stripe rejects $0 lines)."""
+    charge = order.get("charge") or {}
+    if not charge:
+        return []
+    what = ", ".join("%s x %s%s" % (i.get("qty", 1), i.get("name") or "item",
+                                   (" (%s)" % " / ".join(x for x in (i.get("color", ""), i.get("size", "")) if x))
+                                   if (i.get("color") or i.get("size")) else "")
+                     for i in order.get("items", []))
     out = []
-    for i in order.get("items", []):
-        cents = int(round(float(i.get("price", 0) or 0) * 100))
+    for key, label in CHARGE_PARTS:
+        cents = int(round(float(charge.get(key) or 0) * 100))
         if cents <= 0:
             continue
-        pd = {"name": (i.get("name") or "MMS item")[:250]}
-        detail = " / ".join(x for x in (i.get("color", ""), i.get("size", "")) if x)
-        if detail:
-            pd["description"] = detail[:250]
-        out.append({
-            "price_data": {
-                "currency": config.CURRENCY.lower(),
-                "product_data": pd,
-                "unit_amount": cents,
-            },
-            "quantity": max(1, int(i.get("qty", 1))),
-        })
+        pd = {"name": label}
+        if key == "items" and what:
+            pd["description"] = what[:500]
+        out.append({"price_data": {"currency": config.CURRENCY.lower(),
+                                   "product_data": pd, "unit_amount": cents},
+                    "quantity": 1})
     return out
+
+
+def refund(payment_intent, amount_usd, oid=""):
+    """Refund part of a personal-card payment to the employee's card (used when
+    the vendor charged MMS less than the amount quoted to the employee).
+    Returns (refund_id, "") or (None, reason). Idempotent per order."""
+    if not (enabled() and payment_intent):
+        return None, "no Stripe key or no payment reference"
+    cents = int(round(float(amount_usd) * 100))
+    if cents <= 0:
+        return None, "nothing to refund"
+    try:
+        r = _client().Refund.create(payment_intent=payment_intent, amount=cents,
+                                    metadata={"oid": oid, "reason": "vendor charged less than quoted"},
+                                    idempotency_key="mms-adjust-%s" % oid)
+        return r.id, ""
+    except Exception as e:
+        return None, "stripe-error: %s" % e
 
 
 def create_checkout_session(order, success_url, cancel_url):

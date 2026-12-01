@@ -68,6 +68,29 @@ def create_order(items, recipient):
     except Exception as e:
         return 0, {"error": str(e)}
 
+def estimate_costs(items, recipient):
+    """What Printful will charge MMS for exactly this order — items, shipping,
+    one-time fees (e.g. embroidery digitization) and sales tax — WITHOUT
+    creating an order. Same items/recipient shapes as create_order(), and the
+    same default shipping method, so the estimate matches the real charge.
+    Returns (status, response); the costs are in response["result"]["costs"]."""
+    if not config.PRINTFUL_API_KEY:
+        return 0, {"error": "no Printful key"}
+    hdrs = _headers()
+    sid = store_id()
+    if sid:
+        hdrs["X-PF-Store-Id"] = sid
+    try:
+        req = urllib.request.Request(API + "/orders/estimate-costs",
+                                     data=json.dumps({"recipient": recipient, "items": items}).encode("utf-8"),
+                                     headers=hdrs, method="POST")
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return r.status, json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, {"error": e.read().decode("utf-8", "ignore")}
+    except Exception as e:
+        return 0, {"error": str(e)}
+
 def store_products(limit=100):
     """Products already set up in your Printful store (with variant ids + files)."""
     return _req("GET", "/store/products?limit=%d" % limit)

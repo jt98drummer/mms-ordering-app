@@ -20,7 +20,13 @@ LOGOS = {
     "red_white": {"file": "mms_red_white.png", "label": "Red MMS + white text",  "threads": ["#C8102E", "#FFFFFF"]},
     "white":     {"file": "mms_white.png",     "label": "All-white MMS",          "threads": ["#FFFFFF"]},
     "icon_red":  {"file": "mms_icon_red.png",  "label": "Red MMS icon (no text)", "threads": ["#C8102E"]},
+    # The script-only mark in white thread (Jayce 2026-12-01): the brand guide's approved
+    # white MMS, without the tagline that can't be stitched. Embroidery on Printify only.
+    "icon_white": {"file": "mms_icon_white.png", "label": "White MMS icon (no text)", "threads": ["#FFFFFF"]},
 }
+# Logos used ONLY as a Printify item's fixed per-colour logo, never offered by the
+# generic picker (Printful items have no pre-rendered mockups for them).
+FIXED_ONLY = {"icon_white"}
 
 # The ink colours each logo actually puts on the garment. A logo is only
 # offered when EVERY one of its inks contrasts the garment colour — that's why
@@ -30,6 +36,7 @@ LOGO_INKS = {
     "red_white": ["#C8102E", "#FFFFFF"],
     "white":     ["#FFFFFF"],
     "icon_red":  ["#C8102E"],
+    "icon_white": ["#FFFFFF"],
 }
 # Minimum contrast ratio between an ink and the garment. Lower than the WCAG
 # 3:1 text rule on purpose: these are large, bold embroidered/printed marks on
@@ -100,7 +107,7 @@ def logo_options(color, hexcode=None):
     #5c5e5d on the UA polo but #cececc on the Bella tee), so deciding from
     the display name alone would offer a white logo on a near-white garment.
     """
-    scored = [(logo_contrast(color, k, hexcode), -_PREFERENCE.index(k), k) for k in LOGOS]
+    scored = [(logo_contrast(color, k, hexcode), -_PREFERENCE.index(k), k) for k in LOGOS if k not in FIXED_ONLY]
     ok = [t for t in scored if t[0] >= MIN_CONTRAST]
     if not ok:                                  # never leave an item unbrandable
         ok = [max(scored)]
@@ -125,6 +132,12 @@ def item_hex(item, color):
 
 
 def item_logo_options(item, color):
+    """Logos a shopper may pick for this item + colour. A Printify item carries
+    ONE logo per colour baked into its product (catalog `fixed_logo`), so that is
+    the only option: the order prints exactly that design."""
+    fixed = ((item or {}).get("fixed_logo") or {}).get(color)
+    if fixed:
+        return [fixed]
     return logo_options(color, item_hex(item, color))
 
 

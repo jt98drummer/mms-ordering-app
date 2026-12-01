@@ -2,28 +2,184 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — where we left off (2026-07-31)
+## 👉 START HERE — where we left off (2026-12-01, launch week)
 
-**Everything is committed and pushed.** Working tree clean; local `main` == `origin/main` at **`604e3a8`**.
+**Jayce wants to launch the week of 2026-12-07; finish line Wednesday 2026-12-02.**
 
-**The immediate next action is waiting on Jayce, not on code.** I published a browsable pick-list of **all 524 orderable Printful products** (search, category filter, tap-to-select, Copy IDs) so he can choose which products to add to the store:
-**https://claude.ai/code/artifact/4a8f37c7-dd36-4e01-8c72-abd4a637e189**
-When he sends the product IDs → for each one: pull real cost + colours + sizes + **US shippability** (`gen_products.py costs` reports `ship $None` for region-locked items — never publish those), add to `swag_catalog.json`, then `printspec` → `variants` → sync hero → run the three test suites → commit.
+**Apparel is now on PRINTIFY (built 2026-12-01).** Jayce picked 15 styles from a pick-list of real Printify
+templates (https://claude.ai/artifact/67DEGNiPdinBFPeLzLg74h): Mercer+Mettle stretch polos (golf-style short
+placket), CornerStone snag-proof polo, Port Authority Easy Care button-down with pocket, women's UV Daybreak,
+CornerStone duck jacket + vest, Tough Fleece hoodie / job shirt, thermal zip hoodie, Sport-Tek stretch
+quarter-zip, soft shell vest, quilted jacket, heavyweight LS pocket tee. Built by `gen_printify.py`; see
+"Printify apparel" below. Printful keeps the event goods + caps + tees for launch; its replaced apparel is
+unpublished (`gen_printify.py retire`).
 
-⚠️ **A deploy is pending.** He last deployed before the final few commits. Render → **Manual Deploy → Deploy latest commit** (auto-deploy is still disconnected).
+**Purchasing rule (unchanged):** every order charged individually to the company card for its exact amount;
+no prepaid wallets; zero manual order pushing; preview 1:1 with what's produced.
 
-**Local dev environment does NOT persist between sessions.** The venv I used lived in the session scratchpad. Recreate one and note that `requirements.txt` pins predate Python 3.14, so install unpinned for local work:
+**Committed + pushed to main 2026-12-01 (Jayce: "commit + push to main"):** site redesign, cards/documents
+hardening, one-email approvals, personal-card full-cost charging, work-anniversary credit, Printify apparel,
+hire-date tool. NOT yet deployed (Render auto-deploy is still disconnected).
+
+**Waiting on Jayce:**
+- Run `tools/set_hire_dates.ps1` (hire dates -> Microsoft 365) for the anniversary credit.
+- Render env (`PRINTIFY_API_KEY`, `PRINTIFY_MODE=draft`, `PRINTIFY_SHOP_ID=28479877`) + Manual Deploy (code is
+  pushed to main as of 2026-12-01). Then a store test order in draft mode before `PRINTIFY_MODE=live`.
+- Printify account: card on file for billing; consider Order approval = manual (we release orders ourselves).
+
+**Local dev:** the venv is `mms-ordering-app/.venv` (gitignored). If missing:
 ```
 python -m venv .venv && .venv/Scripts/python -m pip install flask msal requests stripe reportlab qrcode pillow
 ```
-Keys are in the repo-local `.env` (gitignored): `PRINTFUL_API_KEY`, `GELATO_API_KEY`, `PUBLIC_BASE_URL`. `config.py` loads `.env` automatically (real env vars win).
+Keys are in the repo-local `.env` (gitignored): `PRINTFUL_API_KEY`, `GELATO_API_KEY`, `PRINTIFY_API_KEY`,
+`PUBLIC_BASE_URL`. `config.py` loads `.env` automatically (real env vars win). Lines are `KEY=value`; an unquoted `  # comment` after the value is ignored (it used to become part of the value).
 
-**Run these before ANY money- or print-related change** (all currently pass):
+**Run these before ANY money- or print-related change** (all currently pass; on Windows point
+`DATA_DIR` at a scratch folder):
 ```
-python test_print_accuracy.py                                   # 838 assertions, offline
+python test_print_accuracy.py                                   # offline
 DATA_DIR=/tmp/r GELATO_MODE=dry PRINTFUL_MODE=dry python test_rules.py
 DATA_DIR=/tmp/b MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_budget.py
+DATA_DIR=/tmp/f MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_fulfillment.py   # 99 checks
+DATA_DIR=/tmp/a MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_anniversary.py   # 56 checks
+DATA_DIR=/tmp/p MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_printify.py      # Printify apparel
+powershell -ExecutionPolicy Bypass -File tools/test_set_hire_dates.ps1                     # hire-date loader
 ```
+
+### Printify apparel (built 2026-12-01) — `printify.py`, `gen_printify.py`, `test_printify.py`
+- **One Printify product per catalog item, with the MMS logo baked in per colour.** Catalog
+  `fulfillment:"printify"`, `printify:{blueprint_id, print_provider_id (217 = Fulfill Engine), product_id,
+  position, scale, variants:{"Colour|Size": variant_id}}`, `fixed_logo:{colour: logo}` (branding returns ONLY
+  that logo, so the storefront can't offer a design Printify won't print), `sizes_by_color` (derived at load).
+  An order = `{product_id, variant_id, quantity}` → Printify prints exactly what its mockup showed.
+- **Previews are Printify's own mockups**, saved as `assets/products/variants/<id>__<colour>__<logo>.jpg`
+  (app accepts .png or .jpg). Hero = first colour.
+- **Logo per colour (branding contrast rule, MIN 2.0):** embroidered → ONLY the script-only mark (the full
+  logo's tagline turns to mush at chest size — seen in Printify's own embroidery preview): red thread
+  (`mms_icon_red`) where it reads, else WHITE thread (`mms_icon_white` = the official red file recoloured
+  white, shape/alpha untouched; approved by Jayce 2026-12-01; `branding.FIXED_ONLY` keeps it out of the
+  Printful pickers). Two-tone colours ("Red/Light Stone") list the TRIM hex first and the BODY last — a
+  logo must clear contrast against every listed hex (this once put red thread on a red shirt). printed → red+black on light, red+white on dark, all-white where red fails. Colours where no
+  logo reads are DROPPED (printed by `gen_printify.py build`).
+- ⚠️ **Printify puts API orders ON HOLD and auto-releases them to production after its approval delay
+  (24 h default).** So `PRINTIFY_MODE=draft` creates the order and CANCELS it at once; `live` creates then
+  `send_to_production`.
+- ⚠️ **For the first few seconds an order is in `cost-calculation` and Printify REFUSES cancel AND release**
+  ("Order status does not allow cancellation" — found with the first real test order, 2026-12-01, which was
+  then cancelled by hand: Printify order 6b0f3f3bfd8155c1120fc696, status canceled). `_printify_act` polls
+  `printify.wait_until_ready` up to 12 s in the request, then keeps trying in a background thread for up to
+  4 min, and only then emails ops (`_alert_ops(..., placed=True)`). Verified live: $30.96 polo + $5.79
+  shipping, $0 tax on that account.
+- **Sequencing in `_fulfill_swag`:** Printify order created first (on hold) → Printful/Gelato/PO
+  (`_fulfill_others`) → Printify released (live) / cancelled (draft). If another vendor rejects, the held
+  Printify order is cancelled, so a failed checkout never leaves half an order in production.
+- ⚠️ **Printify caps a product at 100 enabled variants** (the S608 shirt has 153) → `gen_printify.py` keeps the
+  default colour first and drops the rest, reported. **Not every colour × size is stocked** → only real
+  combos are offered (`sizes_by_color`, enforced in `_price_items` before anything is ordered).
+- Catalog variants are fetched in-stock only; stock changes → re-run `gen_printify.py build <key>` to refresh
+  (it replaces the old product and deletes it). `gen_printify.py cleanup --yes` removes leftover
+  MMS TEMPLATE/PROBE products (never touches others, e.g. the five August "(pilot)" products).
+- Costs (Printify plan as of 2026-12-01, before Premium): embroidered Mercer+Mettle polo $30.96 (S–XL),
+  duck jacket $75.18, quarter-zip $41.51; shipping $4.49–$14.89 first item. Printify Premium (~$299/yr)
+  takes ~20% off — not purchased.
+- **Personal card + Printify items:** with Stripe ON they are refused (`PERSONAL_CARD_VENDORS` is Printful
+  only — Printify gives no tax-inclusive quote before an order exists; to add: create on hold → read totals →
+  charge → release). Stripe isn't on yet, so launch is unaffected.
+- **Blanks / no-logo:** Printful and Printify both refuse blank orders (deferred by Jayce).
+
+### Work-anniversary credit (Jayce, 2026-11-20) — `anniversary.py`
+- **Every role** (manager, FSE, employee) gets **$75** (`ANNIV_CREDIT_USD`) on each work anniversary to
+  spend on swag: **company card, no manager approval, no personal card, never the FSE budget.**
+- **The credit pays the ITEMS** (server-side catalog prices). **MMS covers shipping + sales tax on top,
+  even past $75** (Jayce). Items beyond the remaining credit are refused BEFORE anything is placed.
+- **Use it or lose it: 30 days** (`ANNIV_WINDOW_DAYS`) from the anniversary, across any number of orders;
+  then it's gone. No carry-over: each anniversary is its own $75. First one = 1 year after hire;
+  Feb 29 hires get Feb 28; a window can span New Year.
+- **Hire dates = Microsoft 365 `employeeHireDate`** (Jayce's choice), read app-only with the existing
+  `User.Read.All` (`graph.user_hire_date` / `graph.list_users_hire_dates`; it's only returned when
+  `$select`ed), cached 12h per person in `DATA_DIR/hire_dates.json`. ⚠️ **Only works if HR/IT fills that
+  field in Entra** — `/admin/anniversaries?token=…` lists everyone missing one (unverified so far).
+- Ledger `DATA_DIR/anniversary.json`: `try_spend()` is the ONLY safe way to spend (check + take in one
+  file-locked step, `budget._FileLock`); `release()` on vendor rejection.
+- Checkout `payment:"anniversary"` → `_place_anniversary_swag()`; cards/documents in the same cart keep
+  their normal rules. A swag-only anniversary order needs no purpose/justification (auto-filled
+  "Work anniversary gift"). Accounting's receipt is subject-tagged "Anniversary gift" with a green banner.
+- **Emails (daily sweep):** "Happy N-year anniversary — $75, use by <date>" when it opens, and a reminder
+  at 7 days left (`ANNIV_REMINDER_DAYS`) if any is unspent. Claimed in the ledger before sending → never
+  twice; un-claimed on failure → retried. Triggered by the FIRST `/health` ping of the day
+  (`_maybe_sweep`, background thread, `O_EXCL` claim) — the keep-alive workflow now also pings daily
+  at 13:30 UTC incl. weekends. `/admin/anniversaries` is a DRY run; `&run=1` sends.
+- UI: site-wide green banner + cart option "Anniversary credit — $X left" (never the default, so a
+  customer-visit order can't spend someone's gift by accident). DEV: `/setanniv/YYYY-MM-DD`.
+- ⏸️ **Deferred by Jayce ("let's come back to this"):** a no-MMS-logo option on every item and more
+  gift-style products. Printful's help center says it won't sell blanks, and Printify staff said blanks
+  aren't offered — so both need another vendor (Amazon Business Ordering API was the lead: per-order
+  stored-card charge + price-cap safeguards, but API access requires applying).
+
+### Hands-off fulfillment (cards + documents, 2026-11-16)
+- **Live-verified 2026-11-16:** a real Gelato quote for 250 cards + 25 sheets to Iowa returned $40.83 + $17.50
+  printing and 7 carrier methods. `gelato.shipping_options()` turns those into ≤3 choices — **Standard**
+  (cheapest ground), **Expedited** (cheapest express), **Fastest** (earliest arrival) — dropping any option
+  that is both pricier and slower. The cart shows them as a picker with arrival dates and an order total.
+- The pick is sent as `ship_method` and the order uses **exactly** that `shipmentMethodUid`
+  (stored on the order as `ship_method_uid`, so an employee's order placed after approval keeps it).
+  A pick the fresh quote no longer offers → **409**, never a silent swap.
+- **A vendor rejection is never "placed".** `_vendor_ok()` checks every Gelato/Printful response. Print
+  rejected → checkout 502, no receipt, `_alert_ops()` emails `OPS_EMAIL`; print goes first so nothing else in
+  the cart was touched. Swag failing AFTER print placed → print reported placed, swag reported `failed`,
+  `failed_kinds` keeps those lines in the shopper's cart. Same honesty on the approval page.
+- **Approvals/rejections/Stripe finalization claim the order atomically** (`_claim()`, `O_EXCL` file in
+  `PENDING_DIR`) — 4 simultaneous approve clicks place exactly one order. Budget accrues only after the
+  vendor accepts.
+- **Durable + private files:** card PDFs → `DATA_DIR/print/` with unguessable names (Gelato downloads them
+  after the order is created, so they must survive a spin-down); vendor payload/response →
+  `DATA_DIR/orders/`; audit log → `DATA_DIR/orders.csv`. `/files/<name>` now serves **only** `*.pdf` from
+  the print dir (it used to expose order JSON + outbox mail with names/addresses).
+- **How one cart pays several vendors (verified by trace 2026-11-17):** the cart is ONE list in the
+  browser; `/api/checkout` splits it into one order PER VENDOR (`PRNT-…` → Gelato with cards + documents
+  together, `SWAG-…` → the swag vendor). The app never takes a company-card payment itself — each vendor
+  charges the company card saved in THAT vendor's account when the app submits the order, so a mixed cart
+  is 2 card charges and 2 accounting receipts, matched by order ID (our `oid` = Gelato `orderReferenceId`).
+  Personal-card swag: the vendor STILL bills MMS's account (no vendor API can charge a different card),
+  so the employee first pays MMS via Stripe the FULL cost — see the next bullet. Stripe's payout to MMS
+  covers the vendor's charge to the company card.
+- **Personal card = the EMPLOYEE pays EVERYTHING, MMS nothing (Jayce, 2026-11-17).** Before charging,
+  `_personal_charge()` asks the vendor what it will bill MMS for THIS exact order — Printful
+  `POST /orders/estimate-costs` with the same items + address `_printful_parts()` later orders with — and the
+  Stripe charge is: items at the vendor's CURRENT price + exact shipping + one-time fees (Printful charges a
+  **$6.50 embroidery digitization** on embroidered orders) + the vendor's **sales tax** + the **card
+  processing fee**, grossed up (`_card_fee`, `STRIPE_FEE_PCT`/`STRIPE_FEE_FIXED`, default 2.9% + 30c) so
+  MMS nets the full vendor charge after Stripe's cut. Each part is its own line on the cart
+  (`/api/quote/swag`), on Stripe and on the receipt (`stripe_pay.CHARGE_PARTS`). No full quote from the
+  vendor → refused before anything (incl. cards in a mixed cart) is placed; never a guessed amount.
+  After the vendor accepts, `_reconcile_personal()` compares its actual charge: **less → the difference is
+  refunded to the employee automatically** (idempotent); **more → ops alert** (never re-charge silently).
+  Only vendors in `PERSONAL_CARD_VENDORS` (Printful today) qualify — **the Printify build must add a
+  full-cost quote (tax included) before it can take personal-card orders.**
+  **No Stripe + a live swag vendor → "My own card" is hidden and refused** (`personal_pay_mode()` = `off`);
+  the no-Stripe demo path only runs while nothing is live, so it can never be a free order paid by MMS.
+- **Gelato surcharges are now in every quoted price:** quotes carry an order-level `carrierSurcharge`
+  ($0.40 on every US quote seen) and sometimes `territorySurcharge` (+$7.26 to Alaska) — previously ignored.
+- **Sales tax is NOT in our totals** (Gelato and Printify add it where they're registered; MMS is the end
+  user, so it normally applies). Per Jayce (2026-11-17) the cart says "Plus sales tax, where the vendor
+  charges it." under the order total, and approval emails/receipts carry the same note (`TAX_NOTE`).
+- **ONE email per checkout, always (Jayce, 2026-11-17).** The approver gets exactly one approval email
+  (`_request_approval` → `_notify_approver`): both vendor orders when the cart used both, or only the one
+  vendor's order when it didn't. Two orders share a group key (`APRV-…` record in `PENDING_DIR` with a
+  `group` list), so ONE Approve/Reject click places/rejects both (`_members()` claims each). Orders placed
+  together get ONE combined accounting receipt (`_send_receipts`) listing each vendor order = each card charge.
+- **Personal-card receipts go TO the employee** (it's not reimbursable), cc accounting — the vendor still bills
+  the company card for those goods, so accounting needs it to match that charge to the Stripe deposit. Sent only
+  after Stripe confirms payment (`_finalize_paid`), or immediately on the no-Stripe demo path. It itemizes every
+  part of the charge, any automatic refund, and "Charged to your card" (not the "before sales tax" note).
+- ⚠️ **Catalog swag prices are STALE and understate company-card spend** (found 2026-11-17 via live
+  estimates): Bella tee $11.69 → $11.92, Richardson 112 $17.89 → $18.25, and company-card totals/budgets
+  ignore the vendor's sales tax and the $6.50 embroidery fee. Personal-card charges are unaffected (they use
+  the vendor's live numbers). Fix for company cards: re-run `gen_products.py costs`, or price company swag
+  from the same live estimate.
+- **To be truly zero-touch in production:** `GELATO_MODE=live` in Render (draft orders sit in the Gelato
+  dashboard until someone confirms them) and **Gelato Wallet OFF** (Billing → Payment → Wallets) so each order
+  charges the saved card directly. `OPS_EMAIL` (defaults to `NOTIFY_EMAIL`) receives failure alerts.
 
 ## What this is
 A self-service ordering web app for **Miller Mechanical Specialties (MMS)**. Three storefronts feed **ONE shared cart** with a single checkout (like any ecommerce site) — the checkout then splits the order by store for fulfillment and applies the role rules:
@@ -54,9 +210,10 @@ See `.env.example` for the full list. Key ones:
 - **Gelato:** `GELATO_API_KEY`, `GELATO_MODE` = `dry|draft|live` (**currently `draft`**), `CARD_PRODUCT_UID`, `FLYER_PRODUCT_UID`.
 - **Printful:** `PRINTFUL_API_KEY`, `PRINTFUL_MODE` = `dry|draft|live` (**currently `draft`**). Store id is auto-resolved from the account token.
 - **Microsoft 365 / Entra:** `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`. Sign-in turns on only when all three are set. App-registration needs: redirect URI `https://mms-ordering-app.onrender.com/auth/callback`; delegated `User.Read`; **application** `Mail.Send` + `User.Read.All` (admin-consented); App Roles `Manager`/`FSE`/`Employee`.
+- **Failure alerts:** `OPS_EMAIL` (defaults to `NOTIFY_EMAIL`) — emailed whenever a vendor rejects an order, so nothing fails silently.
 - **Routing/email:** `ACCOUNTING_EMAIL` (default `accounting@mmsinconline.com`), `NOTIFY_EMAIL`, `ESCALATION_EMAIL`, `VENDOR_EMAIL` (**not set → emailed POs won't send until you add it**), `ARCHIVE_EMAIL` (optional receipt BCC).
 - **SharePoint audit (built, inactive):** `SP_SITE_ID`, `SP_LIST_ID` (needs a `Sites.Selected` app permission + a list).
-- **Stripe (personal-card swag checkout — built):** `STRIPE_SECRET_KEY` (setting it turns the real charge ON; unset → personal card stays in demo mode), `STRIPE_WEBHOOK_SECRET` (`whsec_…`, required to trust the webhook), `STRIPE_PUBLISHABLE_KEY` (unused server-side — hosted Checkout). Test vs live is the key prefix (`sk_test_`/`sk_live_`); no separate mode flag. Webhook URL: `<PUBLIC_BASE_URL>/api/stripe/webhook`, event `checkout.session.completed`.
+- **Stripe (personal-card swag checkout — built):** `STRIPE_SECRET_KEY` (setting it turns the real charge ON; unset → personal card stays in demo mode), `STRIPE_WEBHOOK_SECRET` (`whsec_…`, required to trust the webhook), `STRIPE_PUBLISHABLE_KEY` (unused server-side — hosted Checkout). Test vs live is the key prefix (`sk_test_`/`sk_live_`); no separate mode flag. Webhook URL: `<PUBLIC_BASE_URL>/api/stripe/webhook`, event `checkout.session.completed`. `STRIPE_FEE_PCT`/`STRIPE_FEE_FIXED` (2.9 / 0.30) = the card fee passed to the employee. The same Stripe key also issues the automatic over-quote refunds.
 - **Budgets & limits (rules rewritten 2026-07-31):** **Employees** need manager approval for EVERY company-card order (cards, documents, swag) — no budget, no spend tracking. **FSEs** need no approval for cards/documents and have a `FSE_BUDGET_USD`=250 swag budget per 2-month calendar period; an order that would exceed the remainder goes to their manager. **Managers** need no approval and have no budget. `EMPLOYEE_BUDGET_USD`=0 means "no budget" (employees are gated by approval instead, so nothing accrues for them). Business-card qty per order: `CARD_MAX_QTY_EMPLOYEE`=100, `CARD_MAX_QTY_FSE`=500 (FSEs **and managers**). `DOC_MAX_QTY`=25 per document. Personal card is available for **swag only** and bypasses approval (NOT reimbursable); cards/documents are always company card. Per-user spend lives in `budget.py` under **`DATA_DIR`** (set to the mounted Render disk `/var/data` — verify with `/admin/budget`).
 - **`ADMIN_TOKEN`** (default `mms-discover`) gates the `/admin/*` diagnostics: `/admin/gelato`, `/admin/printful`, and `/admin/budget` (confirms the live budget store path + writability, i.e. that the persistent disk is mounted; `&detail=1` adds per-user spend). ⚠️ Change `ADMIN_TOKEN` from the default in Render since the repo is public.
 - **`ROLE_PREVIEW_EMAILS`** (default `jtomlin@mmsinconline.com`) — comma-separated allowlist of signed-in users who get a **private role-preview toggle** (FSE / Employee / Manager) in the top bar to verify the non-FSE safety net. Gated on the real email; a session `role_override` drives `auth.current_user()`'s effective role only for these users (no-op for everyone else). Reset via `/setrole/reset`.
@@ -65,8 +222,8 @@ See `.env.example` for the full list. Key ones:
 - **Cards / Documents:** added to the SHARED cart (no per-store checkout any more), company card only. Receipt auto-emailed to `ACCOUNTING_EMAIL` via Microsoft Graph with orderer/qty/price/purpose/justification. Business-card **qty per order is capped by role** (employee 100 / FSE **and manager** 500), enforced server-side in the checkout + the qty dropdown in `cards.html`. Order context (purpose / for-whom / justification) and the shipping address are collected ONCE in the cart.
 - **Swag storefront (ecommerce-style):** `/swag` shows only **published** items (`published:true` in `swag_catalog.json` — currently 27: 12 apparel (incl. WOMEN'S polo + tee, long sleeve, 2 quarter-zips) and 15 tradeshow/event items ev1-ev9 (stickers, koozie, magnet, insulated + stainless tumbler, water bottle, journal, mouse pad, golf towel); the mug and the old vendor promo items stay in the catalog but unpublished) as **preview-only** cards (image, name, price, colour dots) that link to a **product detail page** `/swag/product/<id>` (route `swag_product`, `templates/product.html`). ALL customization lives on the PDP: colour swatches, size, and a colour-aware **logo picker**, with a large hero image that **swaps to the exact pre-rendered colour×logo mockup in real time**. Add-to-cart happens on the PDP. Pre-rendered combos live at `assets/products/variants/<id>__<colour-slug>__<logo-key>.png` (see `gen_products.py variants`); `app.py` builds each item's `img_variants` map from the files that exist.
 - **Real costs (item vs shipping) — shown everywhere:** each Printful item's `price` (base size), `price_by_size` (2XL+ genuinely costs more), `ship_first` and `ship_addl` are pulled from the live Printful catalog + a real shipping quote and frozen by **`python gen_products.py costs`**. The storefront, PDP (live per size/qty) and cart all show *item cost + estimated shipping = total MMS pays*. `app.item_unit_cost()` prices the chosen size and `app.estimate_shipping()` mirrors Printful's model (highest first-item rate + additional per extra unit). **The budget is charged goods + shipping** (both are company money). ⚠️ Old prices were guesses and understated reality — the UA polo was listed $28 but costs $50.95. Re-run `costs` whenever Printful pricing changes.
-- **Cards / Documents show REAL cost + shipping + delivery** via `gelato.quote_summary()` and `/api/quote/cards` / `/api/quote/documents` (needs `GELATO_API_KEY` and a non-dry `GELATO_MODE`). The quote picks the cheapest shipment method of the same *type* we order with (`SHIPMENT_METHOD`), so quoted shipping matches what's charged; receipts carry the real total. **Documents have their own cart** (`/documents/cart`, localStorage `mms_doccart_v1`). Each store's cart button lives in that store's own **subhead next to the products** (never in the top nav), so the two stores look and behave the same and nobody thinks cards/documents drop into the swag cart; `show_cart` now only gates the swag budget bar — `checkout_documents` takes `items=[{id,qty}]`. Business cards place immediately (no cart); order context is section 1 on both.
-- **Swag:** cart + role-aware **budget** checkout (`budget.py`). Company-card orders place immediately while the user is within their 2-month budget (FSE $250 / employee $100); an order that would exceed the remaining budget routes to the manager for one approval, then places. **Money integrity:** the order total is recomputed server-side from `swag_catalog.json` (`_price_items()` — the client's price/name is never trusted; unknown/unpublished items and invalid colour/size/qty are rejected), and the budget is taken via the atomic `budget.try_reserve()`. **Managers are unlimited.** Spend accrues per user on every placed *and* approved company-card order (personal-card + manager orders never accrue). A budget bar (remaining $ + reset date, or "no limit" for managers) shows on every swag page via `base.html`. Personal card requires a "NOT reimbursable" acknowledgment and creates no accounting receipt; no self-approval. Approvals use HMAC-signed links `/approve/<oid>/<sig>` and `/reject/<oid>/<sig>`.
+- **Cards / Documents show REAL cost + shipping + delivery** via `gelato.quote_summary()` and `/api/quote/print` (needs `GELATO_API_KEY` and a non-dry `GELATO_MODE`). The orderer **picks the shipping speed** from the quote's options (see "Hands-off fulfillment" above); with no pick, the cheapest method of `SHIPMENT_METHOD`'s type is used. Receipts carry the real total. All three stores share ONE cart (localStorage `mms_cart_v3`) whose button lives in the **site header** (the Nov 2026 redesign moved it there); `show_cart` only gates the swag budget bar.
+- **Swag:** cart + role-aware **budget** checkout (`budget.py`). Company-card orders place immediately while the user is within their 2-month budget (FSE $250 / employee $100); an order that would exceed the remaining budget routes to the manager for one approval, then places. **Money integrity:** the order total is recomputed server-side from `swag_catalog.json` (`_price_items()` — the client's price/name is never trusted; unknown/unpublished items and invalid colour/size/qty are rejected), and the budget is taken via the atomic `budget.try_reserve()`. **Managers are unlimited.** Spend accrues per user on every placed *and* approved company-card order (personal-card + manager orders never accrue). A budget bar (remaining $ + reset date, or "no limit" for managers) shows on every swag page via `base.html`. Personal card requires a "NOT reimbursable" acknowledgment; its receipt is emailed to the employee (cc accounting); no self-approval. Approvals use HMAC-signed links `/approve/<oid>/<sig>` and `/reject/<oid>/<sig>`.
 - **Personal-card Stripe flow** (`stripe_pay.py`): when `STRIPE_SECRET_KEY` is set, the personal-card path saves the order as `awaiting_payment` and returns a Stripe **hosted Checkout** URL (no card data touches the app). Fulfillment (`_fulfill_swag`) fires only after payment is confirmed, via `_finalize_paid()` — which is **idempotent** and reached two ways: the `checkout.session.completed` webhook (`/api/stripe/webhook`, signature-verified) and a server-side session re-fetch on the success return (`/swag/pay/return`). Cancel → `/swag/pay/cancel`. With no key set, the path falls back to the original demo behavior (places directly, nothing charged).
 - **Fulfillment routing** comes from each item's `fulfillment` field in `swag_catalog.json`:
   - `printful` → apparel; `_fulfill_swag()` resolves the variant by color/size and creates a Printful order. Embroidery items (`decoration:"embroidery"`) automatically add a `thread_colors` option.
@@ -95,6 +252,48 @@ Draft = orders appear in the Printful/Gelato dashboards for review; not produced
 - ⚠️ **Check US shippability before adding a Printful product.** Some are region-locked: AS Colour 4008 (the obvious women's tee pick) ships to **Australia/New Zealand only** and 400s on a US shipping quote. `gen_products.py costs` surfaces this as `ship $None` — never publish an item whose shipping quote failed.
 - **No self-serve API vendor sells custom pens / stress balls / pop-sockets / phone wallets.** Printful, Printify, Gelato and Prodigi are print-on-demand only. Printify has no mockup endpoint (breaks the 1:1 rule), Printfection's API cannot place orders, SwagUp only mocks up AFTER an order request, and Safsira (which does have a real pre-order mockup endpoint, `GET /v1/catalog/mockups/`) gates access behind industry approval. Those items must go through the emailed-PO `vendor` route with supplier-supplied imagery.
 - Printful vs Gelato use different recipient shapes — see `printful.create_order()` and `gelato.build_order_payload()`.
+
+- ⚠️ **`gen_products.py variants` only renders PUBLISHED items** — `build_variants()`
+  filters on `it.get("published")` before doing any work. If you add an item as
+  `published:false` intending to render mockups first and publish after, it renders
+  **nothing, prints a success line, and exits 0**. Set `published:true` first, render,
+  then unpublish anything whose mockup came out wrong. (`costs` and `printspec` have
+  no such filter — they process every Printful item.)
+
+### Gelato as an APPAREL vendor (verified live 2026-08-03)
+Gelato is NOT just the mug/tote vendor — its `apparel` catalog is 216 styles / 953
+colours / ~465k SKU rows, incl. a `jacket-and-vest` and a `pants` category, and
+manufacturers Nike, TravisMathew, Sport-Tek, Team 365, Under Armour, Champion.
+**Most of the good stuff is region-locked out of the US.** What actually survives a
+US check:
+- ✅ **US-available:** Sport-Tek ST650 polo ($37.90, 18 colours, XS–**6XL**), Nike 267020
+  polo ($65.80), TravisMathew tm1mw452 quarter-zip ($87.34), Nike nkbq5231 tee ($30.39)
+  — **all DTF chest print, NO embroidery** — plus embroidered **headwear**
+  (beanies / dad / snapback / trucker: Flexfit, Yupoong, Atlantis, AS Colour).
+- ❌ **NOT US-available:** every `jacket-and-vest` style (all 8 are SOL'S), and every
+  SOL'S embroidered polo. Of 37 embroiderable styles sampled, only 14 are US-available
+  and they are essentially all hats. **Printful remains the only embroidery vendor for
+  adult garments.**
+- ⚠️ **A USD price does NOT mean it ships to the US.** The SOL'S jackets happily quote
+  $44–68 in USD and are `unavailable` in US-CA. Only
+  `POST product.gelatoapis.com/v3/stock/region-availability` proves it. Its `products`
+  field takes a list of **plain UID strings** — a list of `{"productUid": …}` objects
+  is a hard 400. Same class of trap as the AU/NZ-locked AS Colour tee.
+- ⚠️ **Gelato's Product API blocks urllib's default User-Agent** with a Cloudflare
+  `error code: 1010`. Always send a `User-Agent` (as `gelato._headers()` does).
+- **Mockups/proofs DO exist, but only via templates.** There is no standalone mockup
+  endpoint (`/v1/mockups`, `/v3/mockups` and `mockup.gelatoapis.com` are all dead).
+  The route is: author a template in the Gelato dashboard → `GET
+  ecommerce.gelatoapis.com/v1/templates/{id}` → per-variant `productUid` +
+  `previewUrl` (signed S3). Those are vendor-rendered with OUR print file, so they
+  satisfy the 1:1 rule better than compositing locally. The same `GELATO_API_KEY`
+  authenticates the ecommerce API (`/v1/stores` returns 200). Templates cannot be
+  created via API — that step is manual, once per product.
+- ⚠️ **Gelato apparel needs a PLACEMENT-specific file `type`.** `app.py`'s gelato
+  branch currently sends `{"type": "default"}`, which is fine for the mug but wrong for
+  a garment with a `chstl` (chest-left) print area — the same auto-fit failure mode as
+  Printful's `{"type":"default"}`. Freeze a `gelato.print_placement` per item and send
+  it; validate against the product's `contentAreas` geometry.
 - `git` operations failed on the Cowork Windows-mounted folder; clone into a native path to work. (Not an issue in Claude Code on your machine.)
 
 ## Open / remaining work
@@ -102,6 +301,9 @@ Ordered by what matters. Items completed in earlier sessions were removed from t
 list once verified — the behaviour they added is documented in the sections above.
 
 ### Waiting on Jayce
+0. **Fill in hire dates in Microsoft 365** (Entra → user → Properties → Employee hire date) for the
+   anniversary credit, then check `/admin/anniversaries?token=…` for anyone missing. Confirm with
+   accounting/payroll how the $75 anniversary gifts are treated for tax.
 1. **Pick products from the pick-list** (see START HERE) — then add them following the flow in that section.
 2. **Deploy the pending commits** — Render → Manual Deploy → Deploy latest commit.
 
@@ -130,6 +332,7 @@ list once verified — the behaviour they added is documented in the sections ab
 - `config.py` — all env-var config + caps.
 - `auth.py` — MSAL M365 sign-in; `graph.py` — Graph mail + SharePoint; `printful.py` — Printful client + `resolve_variant()` (logo helpers delegate to `branding`); `gelato.py` — Gelato client; `stripe_pay.py` — Stripe hosted-Checkout client + webhook verify (personal-card swag).
 - `branding.py` — the 4 MMS logo variants and a **contrast-driven** logo picker: each logo declares its ink colours and is only offered when EVERY ink clears `MIN_CONTRAST` (2.0) against the garment's REAL hex. ⚠️ Always use `item_logo_options()/item_valid_logo()/item_hex()` (item-aware) — the same display name is a different physical colour per product ("Grey" = #5c5e5d on the UA polo, #cececc on the Bella tee), so deciding from the name alone puts a white logo on a near-white garment. Real hexes are frozen per item as `color_hex` by `gen_products.py printspec`. Also holds print-file URLs and embroidery thread palettes, print-file URLs, embroidery thread palettes, and colour chips (single source of truth for the logo picker + fulfillment).
+- `anniversary.py` — work-anniversary credit: window math, locked ledger (`try_spend`/`release`), hire-date cache, the daily email `sweep()`. `test_anniversary.py` covers it.
 - `budget.py` — per-user swag budget: bimonthly calendar periods, per-role amounts, and the spend store. **`try_reserve()` is the only safe way to spend** — it check-and-accrues in ONE file-locked step (gunicorn runs multiple workers, so a plain `spent()` then `add_spend()` would let concurrent orders overspend). `release()` refunds a reservation if fulfillment fails; `add_spend()` (locked) is for manager-approved over-budget orders. Writes are fsync'd + atomically replaced.
 - **Print accuracy (preview == printed garment):** each Printful item's `printful.print_placement` + `printful.print_position` in `swag_catalog.json` are **frozen** by `gen_products.py printspec` using `printful_mockups.print_spec()` — the same values the storefront mockups were rendered with — and `_fulfill_swag()` sends exactly those on the order. ⚠️ Never send `{"type":"default"}` with no position: Printful then auto-fits the artwork to the WHOLE print area (a 12" tee print where the preview showed 7.7"). Print size per item is `printful.print_fill` (fraction of the print-area width) and was maximised against Printful's real limits. ⚠️ **Cylinders (tumblers/bottle) cannot grow horizontally** — their `default` print area spans the FULL circumference, so a wide logo curves off the visible face and clips. They instead use a **vertical logo** (`print_style:"vertical"` + `logo_rotate:true`) sized by print-area HEIGHT, printed from the pre-rotated files in `assets/print/rot/` (regenerate with the rotate snippet in gen_products history; `branding.item_logo_url()` returns the rotated path so the ORDER and the mockup use the same file). Non-garment goods also set `printful.print_style` in the catalog (`flat` sticker/magnet/mouse pad, `wrap` tumbler/bottle, `cover` journal/towel, `front` tote) because Printful's `default` placement alone can't distinguish a mug wrap from a flat mouse pad. Re-run `printspec` if placements change, and `python test_print_accuracy.py` to verify.
 - `test_print_accuracy.py` — 302 offline assertions that the order payload's placement/position/logo/threads match the previewed spec for every published colour×logo combo.

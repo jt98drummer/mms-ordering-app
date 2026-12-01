@@ -2,6 +2,8 @@ name: keep-alive
 on:
   schedule:
     - cron: "*/10 12-23 * * 1-5"   # every 10 min, ~7am-7pm US Central, Mon-Fri
+    - cron: "30 13 * * *"          # every morning incl. weekends: the first /health ping of the
+                                   # day sends that day's work-anniversary emails
   workflow_dispatch: {}
 jobs:
   ping:

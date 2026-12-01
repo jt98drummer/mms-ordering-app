@@ -85,6 +85,60 @@ def get_manager_email(user):
     return ""
 
 
+def user_hire_date(email):
+    """(asked, hire) for ONE user, from their Microsoft 365 profile's
+    employeeHireDate (needs application User.Read.All; the property is only
+    returned when $select'ed). asked=False means Graph couldn't be reached —
+    which is NOT the same as "this person has no hire date"."""
+    tok = _app_token()
+    if not (tok and email and requests):
+        return False, None
+    h = {"Authorization": "Bearer " + tok}
+    try:
+        r = requests.get("%s/users/%s" % (config.GRAPH_BASE, email),
+                         params={"$select": "employeeHireDate"}, headers=h, timeout=20)
+        if r.status_code == 404:                  # email isn't the sign-in name: match the mailbox
+            r = requests.get("%s/users" % config.GRAPH_BASE, headers=h, timeout=20,
+                             params={"$filter": "mail eq '%s'" % email.replace("'", "''"),
+                                     "$select": "employeeHireDate"})
+            if r.status_code == 200:
+                v = r.json().get("value") or []
+                return True, (v[0].get("employeeHireDate") if v else None)
+        if r.status_code == 200:
+            return True, r.json().get("employeeHireDate")
+    except Exception:
+        pass
+    return False, None
+
+
+def list_users_hire_dates():
+    """(ok, [{email, name, hire}]) for every enabled MEMBER account that has a
+    mailbox — the daily anniversary sweep's view of the company."""
+    tok = _app_token()
+    if not (tok and requests):
+        return False, []
+    url = "%s/users" % config.GRAPH_BASE
+    params = {"$select": "displayName,mail,employeeHireDate,accountEnabled,userType", "$top": "999"}
+    out = []
+    try:
+        while url:
+            r = requests.get(url, params=params, headers={"Authorization": "Bearer " + tok}, timeout=30)
+            if r.status_code != 200:
+                return False, out
+            d = r.json()
+            for u in d.get("value", []):
+                if u.get("accountEnabled") is False or (u.get("userType") or "Member") != "Member":
+                    continue
+                em = (u.get("mail") or "").strip().lower()
+                if em:
+                    out.append({"email": em, "name": u.get("displayName") or em,
+                                "hire": u.get("employeeHireDate")})
+            url, params = d.get("@odata.nextLink"), None      # nextLink carries the query
+        return True, out
+    except Exception:
+        return False, out
+
+
 def diag():
     """Diagnostic: verify app-only credentials (client secret) + sender mailbox.
     Returns booleans / HTTP status only - never a token or secret."""
