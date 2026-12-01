@@ -1,0 +1,311 @@
+"""
+Build the Printify apparel line (Jayce's launch picks, 2026-12-01).
+
+  python gen_printify.py build [key ...]   create the Printify products, previews and catalog entries
+  python gen_printify.py retire            unpublish the Printful apparel these picks replace
+  python gen_printify.py cleanup [--yes]   delete MMS TEMPLATE / PROBE products the catalog doesn't use
+
+For each pick:
+  1. PROBE  - a throwaway product with every colour, to read Printify's real colour hexes
+  2. DECIDE - colours + one logo per colour, with branding's contrast rule:
+                embroidered -> the script-only "MMS" mark (the tagline is too small to
+                               stitch): red thread where it reads, else white thread
+                printed     -> red MMS + black text on light, red + white text on dark,
+                               all-white where red doesn't read
+  3. CREATE - the real store product with exactly those colours and logos
+  4. FREEZE - cost per size, US shipping and variant ids into swag_catalog.json
+  5. SHOW   - Printify's own mockup per colour becomes the storefront preview. An order
+              references this same product, so the vendor prints what the preview shows.
+"""
+import os, sys, json, re, time, base64
+from io import BytesIO
+import requests
+from PIL import Image
+import config, branding, printify
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CATALOG = os.path.join(HERE, "swag_catalog.json")
+PROD_DIR = os.path.join(HERE, "assets", "products")
+VAR_DIR = os.path.join(PROD_DIR, "variants")
+SIZE_ORDER = ["XS", "S", "M", "L", "XL", "2XL", "XXL", "3XL", "XXXL", "4XL", "5XL", "6XL",
+              "LT", "XLT", "2XLT", "3XLT", "4XLT"]
+EMB, PRINT = "embroidery", "print"
+MAX_VARIANTS = 100          # Printify's limit per product
+
+# key, name, category, blueprint, provider, decoration, position, scale, camera, default colour, description
+PICKS = [
+    ("mm1014", "MMS Stretch Golf Polo", "Polos", 1983, 217, EMB, "front_left_chest", 1, "front", "Night Navy",
+     "Mercer+Mettle stretch jersey polo cut like a golf shirt: a short three-button placket and sleeves that end above the elbow. Wrinkle-resistant. MMS embroidered on the left chest."),
+    ("mm1020", "MMS Heathered Stretch Polo", "Polos", 1982, 217, EMB, "front_left_chest", 1, "front", "Insignia Blue Heather",
+     "Mercer+Mettle Recharge jersey polo in soft heathered colours, with stretch and a modern fit. MMS embroidered on the left chest."),
+    ("cs418", "MMS Snag-Proof Work Polo", "Polos", 1985, 217, EMB, "front_left_chest", 1, "front", "Dark Navy",
+     "CornerStone lightweight snag-proof polo: tough enough for the job site, wrinkle-resistant, and comes in the widest colour range. MMS embroidered on the left chest."),
+    ("mm1015", "MMS Women's Stretch Polo", "Polos", 3210, 217, PRINT, "left_chest_dtf", 1, "left-chest", "Night Navy",
+     "Mercer+Mettle women's stretch jersey polo with an open, modern collar. MMS printed on the left chest."),
+    ("s608", "MMS Easy Care Button-Down", "Shirts", 1965, 217, EMB, "above_pocket", 1, "front", "Navy/Light Stone",
+     "Port Authority long sleeve Easy Care shirt: wrinkle-resistant, with a front chest pocket. Sizes to 6XL. MMS embroidered above the pocket."),
+    ("lw960", "MMS Women's UV Daybreak Shirt", "Shirts", 4035, 217, PRINT, "left_chest_dtf", 1, "left-chest", "True Navy",
+     "Port Authority women's long sleeve UV Daybreak shirt: lightweight polyester, wrinkle-resistant, UPF sun protection. MMS printed on the left chest."),
+    ("j763", "MMS Duck Cloth Work Jacket", "Outerwear", 1976, 217, EMB, "front_left_chest", 1, "front", "Duck Brown",
+     "CornerStone duck canvas work jacket with a quilted lining, the classic Carhartt-style workwear look. MMS embroidered on the left chest."),
+    ("csv40", "MMS Duck Cloth Vest", "Outerwear", 1971, 217, EMB, "front_left_chest", 1, "front", "Duck Brown",
+     "CornerStone washed duck cloth vest for layering on the job site. MMS embroidered on the left chest."),
+    ("csf630", "MMS Tough Fleece Hoodie", "Sweatshirts", 3448, 217, PRINT, "front_dtf", 0.6, "front", "Navy",
+     "CornerStone Tough Fleece heavyweight pullover hoodie, built for cold mornings. MMS printed across the chest."),
+    ("csf635", "MMS Tough Fleece Job Shirt", "Sweatshirts", 3451, 217, PRINT, "left_chest_dtf", 1, "left-chest", "Navy Blue",
+     "CornerStone 12-oz Tough Fleece quarter-zip job shirt, a heavyweight work layer. MMS printed on the left chest."),
+    ("cs620", "MMS Thermal-Lined Zip Hoodie", "Sweatshirts", 3445, 217, PRINT, "left_chest_dtf", 1, "left-chest", "Duck Brown",
+     "CornerStone heavyweight full-zip hoodie with a thermal lining. MMS printed on the left chest."),
+    ("st850", "MMS Stretch Quarter-Zip", "Outerwear", 2023, 217, EMB, "front_left_chest", 1, "front", "True Navy",
+     "Sport-Tek Sport-Wick stretch quarter-zip: a light, moisture-wicking layer for the office or a cool job site. MMS embroidered on the left chest."),
+    ("j325", "MMS Soft Shell Vest", "Outerwear", 1973, 217, EMB, "front_left_chest", 1, "front", "Dress Blue Navy",
+     "Port Authority core soft shell vest: wind- and water-resistant. MMS embroidered on the left chest."),
+    ("mm7200", "MMS Quilted Jacket", "Outerwear", 1961, 217, EMB, "front_left_chest", 1, "front", "Deep Black",
+     "Mercer+Mettle quilted full-zip jacket, a dressier layer for customer visits. MMS embroidered on the left chest."),
+    ("aa9410", "MMS Heavyweight Long Sleeve Pocket Tee", "T-Shirts", 6175, 217, PRINT, "left_pocket_dtf", 1, "front", "Black",
+     "American Apparel super heavyweight cotton long sleeve tee with a chest pocket. MMS printed on the pocket."),
+]
+
+# The Printful apparel these picks replace (Jayce: "orient what we currently have around the ideas").
+RETIRE = ["ap1", "ap2", "ap8", "ap9", "ap12", "ap13", "ap14", "ap15", "ap17", "ap18", "ap19", "ap20"]
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")
+
+
+def size_key(s):
+    return SIZE_ORDER.index(s) if s in SIZE_ORDER else 99
+
+
+def must(st, data, what):
+    if st not in (200, 201) or not isinstance(data, (dict, list)) or (isinstance(data, dict) and data.get("error")):
+        raise RuntimeError("%s failed (%s): %s" % (what, st, str(data)[:400]))
+    return data
+
+
+_uploads = {}
+
+
+def upload(logo_key):
+    """Upload a logo print file once per run; returns Printify's image id."""
+    if logo_key not in _uploads:
+        fn = branding.LOGOS[logo_key]["file"]
+        with open(os.path.join(HERE, "assets", "print", fn), "rb") as f:
+            st, d = printify.upload_image(fn, base64.b64encode(f.read()).decode())
+        _uploads[logo_key] = must(st, d, "upload " + fn)["id"]
+    return _uploads[logo_key]
+
+
+def logo_for(decoration, colour, hexes):
+    """The ONE logo this colour gets, or None when no MMS logo reads on it.
+    `hexes` is every shade Printify lists for the colour: a two-tone colour
+    ("Red/Light Stone") lists its trim FIRST and its body LAST, so a logo must
+    read against all of them, never just the first."""
+    def reads(key):
+        return min(branding.logo_contrast(colour, key, h) for h in hexes) >= branding.MIN_CONTRAST
+    if decoration == EMB:                                    # script-only mark: red thread, else white
+        return "icon_red" if reads("icon_red") else ("icon_white" if reads("icon_white") else None)
+    for key in ("red_black", "red_white", "white"):          # brand red first, all-white last
+        if reads(key):
+            return key
+    return None
+
+
+def colour_hexes(product):
+    """{colour title: [hex, ...]} from a created product's options. Two-tone
+    colours list the trim first and the garment body last."""
+    out = {}
+    for opt in product.get("options", []):
+        if opt.get("type") == "color" or opt.get("name", "").lower().startswith("colo"):
+            for v in opt.get("values", []):
+                if v.get("colors"):
+                    out[v["title"]] = list(v["colors"])
+    return out
+
+
+def product_body(title, desc, bp, pp, variants, groups, position, scale):
+    """groups: {logo_key: [variant ids]}"""
+    return {"title": title, "description": desc, "blueprint_id": bp, "print_provider_id": pp,
+            "variants": [{"id": v, "price": 19999, "is_enabled": True} for v in variants],
+            "print_areas": [{"variant_ids": vids, "placeholders": [{"position": position, "images": [
+                {"id": upload(k), "x": 0.5, "y": 0.5, "scale": scale, "angle": 0}]}]}
+                for k, vids in groups.items() if vids]}
+
+
+def build(pick):
+    key, name, cat, bp, pp, dec, pos, scale, camera, default_colour, desc = pick
+    st, cat_v = printify.blueprint_variants(bp, pp)
+    cat_v = must(st, cat_v, "variants %s" % bp)
+    vlist = cat_v.get("variants", cat_v) if isinstance(cat_v, dict) else cat_v
+    vinfo = {v["id"]: v["options"] for v in vlist}
+    all_ids = list(vinfo)
+
+    # 1. PROBE: every colour, to learn the real hexes. Printify allows at most
+    #    100 variants per product, so big colour ranges are probed in batches.
+    hexes, batch = {}, []
+    by_colour = {}
+    for vid, o in vinfo.items():
+        by_colour.setdefault(o.get("color"), []).append(vid)
+    colour_batches, cur = [], []
+    for colour, vids in by_colour.items():
+        if len(cur) + len(vids) > MAX_VARIANTS:
+            colour_batches.append(cur)
+            cur = []
+        cur += vids
+    if cur:
+        colour_batches.append(cur)
+    for ids in colour_batches:
+        st, probe = printify.create_product(product_body("MMS PROBE - " + key, "colour probe", bp, pp, ids,
+                                                         {"icon_red": ids}, pos, scale))
+        probe = must(st, probe, "probe product %s" % key)
+        hexes.update(colour_hexes(probe))
+        printify.delete_product(probe["id"])
+
+    # 2. DECIDE colours + logo per colour
+    logos, dropped = {}, []
+    for colour in sorted({o.get("color") for o in vinfo.values()}):
+        lk = logo_for(dec, colour, hexes.get(colour) or [branding.color_hex(colour)])
+        (logos.__setitem__(colour, lk) if lk else dropped.append(colour))
+    if not logos:
+        raise RuntimeError("%s: no colour takes an MMS logo" % key)
+    # Printify's 100-variant cap: keep the default colour first, then the rest in
+    # order until full; anything left over is reported, never silently lost.
+    order = ([default_colour] if default_colour in logos else []) + [c for c in sorted(logos) if c != default_colour]
+    kept, n = [], 0
+    for c in order:
+        if n + len(by_colour[c]) <= MAX_VARIANTS:
+            kept.append(c)
+            n += len(by_colour[c])
+        else:
+            dropped.append(c + " (Printify 100-variant cap)")
+    logos = {c: logos[c] for c in kept}
+    groups = {}
+    keep_ids = []
+    for vid, o in vinfo.items():
+        lk = logos.get(o.get("color"))
+        if lk:
+            groups.setdefault(lk, []).append(vid)
+            keep_ids.append(vid)
+
+    # 3. CREATE the store product
+    st, prod = printify.create_product(product_body(name, desc, bp, pp, keep_ids, groups, pos, scale))
+    prod = must(st, prod, "product %s" % key)
+
+    # 4. FREEZE costs, sizes, variant ids, shipping
+    cost = {}
+    variants = {}
+    for v in prod.get("variants", []):
+        if not v.get("is_enabled") or v["id"] not in vinfo:
+            continue
+        o = vinfo[v["id"]]
+        variants["%s|%s" % (o.get("color"), o.get("size"))] = v["id"]
+        cost[o.get("size")] = max(cost.get(o.get("size"), 0), v["cost"] / 100.0)
+    sizes = sorted(cost, key=size_key)
+    reg = [c for s, c in cost.items() if size_key(s) <= SIZE_ORDER.index("XL")]
+    st, ship = printify.blueprint_shipping(bp, pp)
+    ship = must(st, ship, "shipping %s" % key)
+    us = [p for p in ship.get("profiles", []) if p.get("countries") == ["US"]
+          and set(p.get("variant_ids", [])) & set(keep_ids)]
+    ship_first = max((p["first_item"]["cost"] for p in us), default=0) / 100.0
+    ship_addl = max((p["additional_items"]["cost"] for p in us), default=0) / 100.0
+
+    # 5. SHOW: Printify's own mockup per colour (cached to disk as JPEG)
+    colours = [c for c in sorted(logos) if any(k.startswith(c + "|") for k in variants)]
+    if default_colour in colours:
+        colours.remove(default_colour)
+        colours.insert(0, default_colour)
+    os.makedirs(VAR_DIR, exist_ok=True)
+    images = prod.get("images", [])
+    for colour in colours:
+        cids = {vid for k, vid in variants.items() if k.startswith(colour + "|")}
+        mine = [im for im in images if cids & set(im.get("variant_ids", []))]
+        pick_im = (next((im for im in mine if im["src"].endswith("camera_label=" + camera)), None)
+                   or next((im for im in mine if im["src"].endswith("camera_label=front")), None)
+                   or (mine[0] if mine else None))
+        if not pick_im:
+            raise RuntimeError("%s: no mockup for %s" % (key, colour))
+        im = Image.open(BytesIO(requests.get(pick_im["src"], timeout=90).content)).convert("RGB")
+        im.thumbnail((900, 900))
+        im.save(os.path.join(VAR_DIR, "%s__%s__%s.jpg" % (key, slug(colour), logos[colour])), quality=86)
+        if colour == colours[0]:
+            im.save(os.path.join(PROD_DIR, "%s.jpg" % key), quality=86)
+        time.sleep(0.1)
+
+    entry = {
+        "id": key, "name": name, "group": "Apparel", "category": cat, "icon": "shirt",
+        "colors": colours, "sizes": sizes, "price": round(min(reg or cost.values()), 2),
+        "price_by_size": {s: round(cost[s], 2) for s in sizes},
+        "decoration": dec, "fulfillment": "printify", "image": "/asset/products/%s.jpg" % key,
+        "published": True, "desc": desc,
+        "color_hex": {c: (hexes.get(c) or [branding.color_hex(c)])[-1] for c in colours},   # body shade
+        "fixed_logo": {c: logos[c] for c in colours},
+        "sizes_by_color": {c: [z for z in sizes if "%s|%s" % (c, z) in variants] for c in colours},
+        "ship_first": round(ship_first, 2), "ship_addl": round(ship_addl, 2),
+        "printify": {"blueprint_id": bp, "print_provider_id": pp, "product_id": prod["id"],
+                     "position": pos, "scale": scale, "variants": variants},
+    }
+    return entry, dropped
+
+
+def save_entry(entry):
+    items = json.load(open(CATALOG, encoding="utf-8"))
+    for i, it in enumerate(items):
+        if it.get("id") == entry["id"]:
+            old = (it.get("printify") or {}).get("product_id")
+            if old and old != entry["printify"]["product_id"]:
+                printify.delete_product(old)          # replace, don't orphan, the previous build
+            items[i] = entry
+            break
+    else:
+        items.append(entry)
+    with open(CATALOG, "w", encoding="utf-8") as f:
+        json.dump(items, f, indent=2, ensure_ascii=False)
+
+
+def main(argv):
+    if not config.PRINTIFY_API_KEY:
+        sys.exit("PRINTIFY_API_KEY is not set (.env)")
+    cmd = argv[0] if argv else "build"
+    if cmd == "build":
+        only = set(argv[1:])
+        for pick in PICKS:
+            if only and pick[0] not in only:
+                continue
+            entry, dropped = build(pick)
+            save_entry(entry)
+            print("%-7s %-38s $%6.2f  %2d colours  %s%s" % (
+                entry["id"], entry["name"], entry["price"], len(entry["colors"]), entry["printify"]["product_id"],
+                ("   dropped (logo won't read): " + ", ".join(dropped)) if dropped else ""))
+    elif cmd == "retire":
+        items = json.load(open(CATALOG, encoding="utf-8"))
+        for it in items:
+            if it["id"] in RETIRE and it.get("published"):
+                it["published"] = False
+                print("unpublished", it["id"], it["name"])
+        with open(CATALOG, "w", encoding="utf-8") as f:
+            json.dump(items, f, indent=2, ensure_ascii=False)
+    elif cmd == "cleanup":
+        used = {(it.get("printify") or {}).get("product_id") for it in json.load(open(CATALOG, encoding="utf-8"))}
+        page, doomed = 1, []
+        while True:
+            st, d = printify.list_products(page)
+            d = must(st, d, "list products")
+            for p in d.get("data", []):
+                if p["id"] not in used and p.get("title", "").startswith(("MMS TEMPLATE", "MMS PROBE", "MMS TEST")):
+                    doomed.append((p["id"], p["title"]))
+            if page >= d.get("last_page", 1):
+                break
+            page += 1
+        for pid, title in doomed:
+            if "--yes" in argv:
+                st, _ = printify.delete_product(pid)
+                print("deleted", pid, title, st)
+            else:
+                print("would delete", pid, title)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
