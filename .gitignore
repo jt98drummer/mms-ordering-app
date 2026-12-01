@@ -8,3 +8,12 @@ files/outbox/
 files/pending/
 files/*.lock
 files/popularity.json
+
+# Employee hire dates are personal data - never commit them (the TEMPLATE is fine)
+hire_dates*.csv
+!tools/hire_dates_TEMPLATE.csv
+
+# Local-dev order data (names/addresses) and card PDFs - never commit
+files/print/
+files/orders/
+files/*.tmp
