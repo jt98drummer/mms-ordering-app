@@ -44,6 +44,7 @@ DATA_DIR=/tmp/f MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_fulf
 DATA_DIR=/tmp/a MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_anniversary.py   # 56 checks
 DATA_DIR=/tmp/p MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_printify.py      # Printify apparel
 powershell -ExecutionPolicy Bypass -File tools/test_set_hire_dates.ps1                     # hire-date loader
+python test_cards.py                                            # business cards: print == preview (needs pymupdf zxing-cpp)
 ```
 
 ### Swag store: shop by category (Jayce, 2026-12-01)
@@ -345,6 +346,18 @@ list once verified — the behaviour they added is documented in the sections ab
 - `app.py` — routes, per-store checkout, swag storefront + `swag_product` PDP route (`/swag/product/<id>`), per-item `img_variants` map, `_fulfill_swag()` dispatch, `_finalize_paid()` (Stripe), `/admin/*` discovery + `/health`.
 - `config.py` — all env-var config + caps.
 - `auth.py` — MSAL M365 sign-in; `graph.py` — Graph mail + SharePoint; `printful.py` — Printful client + `resolve_variant()` (logo helpers delegate to `branding`); `gelato.py` — Gelato client; `stripe_pay.py` — Stripe hosted-Checkout client + webhook verify (personal-card swag).
+- **Business cards (new brand design, 2026-12-03)** — `card_render.py` draws each person's name / title /
+  email / phone + contact QR (navy, vCard) on marketing's design (`assets/cards/front_blank.png`) at 600 dpi,
+  INCLUDING the design's 0.125 in bleed; the card-page preview and the print file are both cut from that one
+  image. Font = Raleway (`assets/fonts/Raleway-Variable.ttf`, SIL OFL), positions/sizes/weights copied from
+  `assets/cards/source/front.pdf` (`card_render.FIELDS`, `QR_BOX`); a long name/email shrinks instead of running
+  into the QR. Backs: `assets/cards/back_<kind>.png` (print) + `assets/backs/<kind>.png` (preview).
+  `card_engine.py` builds Gelato's 2-page PDF: 3.5 x 2 in + 4 mm bleed, exactly 600 dpi (2289 x 1389 px; the
+  last 0.8 mm of bleed extends the art's edge colours). **New design:** replace the 4 PDFs in
+  `assets/cards/source/` (3.75 x 2.25 in each, sample person "John Doe" on the front), run `python
+  gen_card_art.py` (needs pymupdf; build-time only), compare its printed numbers with `card_render.FIELDS` /
+  `QR_BOX`, then `python gen_tiles.py cards` and `python test_cards.py`. ⚠️ The back QR codes come from
+  marketing's files; `test_cards.LINE_CARDS` pins where each one goes.
 - `branding.py` — the 4 MMS logo variants and a **contrast-driven** logo picker: each logo declares its ink colours and is only offered when EVERY ink clears `MIN_CONTRAST` (2.0) against the garment's REAL hex. ⚠️ Always use `item_logo_options()/item_valid_logo()/item_hex()` (item-aware) — the same display name is a different physical colour per product ("Grey" = #5c5e5d on the UA polo, #cececc on the Bella tee), so deciding from the name alone puts a white logo on a near-white garment. Real hexes are frozen per item as `color_hex` by `gen_products.py printspec`. Also holds print-file URLs and embroidery thread palettes, print-file URLs, embroidery thread palettes, and colour chips (single source of truth for the logo picker + fulfillment).
 - `anniversary.py` — work-anniversary credit: window math, locked ledger (`try_spend`/`release`), hire-date cache, the daily email `sweep()`. `test_anniversary.py` covers it.
 - `budget.py` — per-user swag budget: bimonthly calendar periods, per-role amounts, and the spend store. **`try_reserve()` is the only safe way to spend** — it check-and-accrues in ONE file-locked step (gunicorn runs multiple workers, so a plain `spent()` then `add_spend()` would let concurrent orders overspend). `release()` refunds a reservation if fulfillment fails; `add_spend()` (locked) is for manager-approved over-budget orders. Writes are fsync'd + atomically replaced.
@@ -352,7 +365,18 @@ list once verified — the behaviour they added is documented in the sections ab
 - `test_print_accuracy.py` — 302 offline assertions that the order payload's placement/position/logo/threads match the previewed spec for every published colour×logo combo.
 - `test_budget.py` — **run this before changing anything money-related**: `DATA_DIR=/tmp/bt MAIL_MODE=off python test_budget.py`. 30 assertions covering price tampering, invalid/unpublished items, exact budget boundaries, concurrent orders, per-person isolation, approval attribution + double-approval, personal card, refund-on-failure, and period rollover.
 - `catalog.py` + `data_catalog.json` — documents; `swag_catalog.json` — apparel/swag + fulfillment mappings + `image` per item.
+- **Document pages (2026-12-03)** — every document has its own page, `/documents/<id>` (`templates/document.html`):
+  each page of the PDF shown large (click to zoom, Front/Back switcher on 2-page docs), paper spec, quantity,
+  Add to cart. The library cards and the Trending slides link there (the old add-to-cart drawer is gone). Page
+  images are pre-rendered by `python gen_doc_pages.py` (needs pymupdf, build-time only) into `assets/docs/<id>_p<N>.jpg`
+  + `assets/docs/pages.json`. ⚠️ **Re-run it whenever a PDF in `assets/flyers/` is added or replaced**, or the page
+  shows the old artwork. `/flyerpdf/<id>` must stay public: Gelato downloads the print PDF from it.
+- **Stale-CSS guard:** `base.html` loads `style.css` / `app.js` as `?v=<file mtime>` (`static_v()`), and tiles
+  use `asset_v()`, so a deploy can't leave someone on an old stylesheet. Use these helpers for any new static link.
+- **Store layout:** the swag store tabs render in `{% block subnav %}` (directly under the header, above the
+  budget / anniversary bars). Tile frames are `aspect-ratio:2/1` to match the 1000x500 tile art; don't change one
+  without the other or the tiles crop. Category filters are coloured chips per group (`.fgroup.g-size|color|price|deco`).
 - ⚠️ The **tote (`sw4`) is unpublished** at the customer's request (they didn't want it in the store); it stays in the catalog with real Printful mappings if it's ever wanted back.
 - `gen_swag_tile.py` — rebuilds the homepage Swag tile from REAL product mockups (higher-res border flood-fill cutout, eroded + feathered so there is no jagged white rim; keeps white logo strokes, clears enclosed holes). Uses the official RED icon-only mark from `mms_icon_red.png` (script, no tagline; only transparent margins trimmed) — never typed text, never cropped — and auto-fits the strapline so it can't run under the products. Re-run after adding/re-rendering products.
 - `gen_products.py` — image generator: `fallback` (PIL silhouettes), `printful` (per-item hero mockups), and **`variants`** (pre-render every colour×logo combo → `assets/products/variants/`, batched by logo; `MOCKUP_SRC` covers the Gelato mug/tote via Printful imagery); `printful_mockups.py` — Printful Mockup Generator client (printfiles → placement/position → create-task/`generate_multi` → poll → download; 429 backoff).
-- `templates/` (incl. `swag.html` = preview storefront, `product.html` = product detail page), `static/`, `assets/` (`assets/print/` = logos + `vector/`, `assets/products/` = hero images + `variants/` = colour×logo mockups, `assets/tiles/` = homepage banners), `.github/workflows/keepalive.yml`.
+- `templates/` (incl. `swag.html` = preview storefront, `product.html` = product detail page, `document.html` = document page), `static/`, `assets/` (`assets/print/` = logos + `vector/`, `assets/products/` = hero images + `variants/` = colour×logo mockups, `assets/tiles/` = homepage banners), `.github/workflows/keepalive.yml`.

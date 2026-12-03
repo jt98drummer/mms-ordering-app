@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ cat.title }} - MMS Swag & Apparel{% endblock %}
+{% block subnav %}{% include "_store_tabs.html" %}{% endblock %}
 {% block content %}
-{% include "_store_tabs.html" %}
 <div class="wrap">
   <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><a href="/swag">Swag &amp; Apparel</a><span class="sep">/</span><span>{{ cat.title }}</span></nav>
     <h2>{{ cat.title }}</h2><span class="sub">{{ cat.blurb }}</span></div></div>
+
+  <div class="gbar" id="gbar" role="group" aria-label="Shop by gender" hidden></div>
 
   <div class="shop">
     <aside class="fpanel" id="fpanel" aria-label="Filters">
@@ -53,15 +55,16 @@ const FAMILIES = {{ families_json|safe }};            // [key, label, swatch]
 const SIZE_ORDER = ["XS","S","M","L","XL","2XL","XXL","3XL","XXXL","4XL","5XL","6XL","LT","XLT","2XLT","3XLT","4XLT","OSFA"];
 const PRICES = [["u25","Under $25",0,25],["25","$25 to $50",25,50],["50","$50 to $75",50,75],["75","$75 and up",75,1e9]];
 const DECO = [["embroidery","Embroidered"],["print","Printed"]];
-const FITS = [["womens","Women's"],["mens","Men's & unisex"]];
-const F = {size:new Set(), color:new Set(), price:new Set(), deco:new Set(), fit:new Set()};
+const GENDERS = [["all","All"],["mens","Men's"],["womens","Women's"],["unisex","Unisex"]];
+const F = {size:new Set(), color:new Set(), price:new Set(), deco:new Set()};
+let GENDER = 'all';
 let SORT = 'popular';
 const $ = id => document.getElementById(id);
 const esc = t => String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 // ---- what each item offers ----
 const isApparel = it => it.group === 'Apparel';
-const fitOf = it => /women/i.test(it.name) ? 'womens' : 'mens';
+const genderOf = it => it.gender || 'unisex';
 const decoOf = it => it.decoration === 'embroidery' ? 'embroidery' : 'print';
 const priceOf = it => PRICES.find(p => it.price >= p[2] && it.price < p[3])[0];
 const sizesFor = (it, c) => (it.sizes_by_color && it.sizes_by_color[c]) || it.sizes || [];
@@ -74,7 +77,7 @@ function coloursIn(it){ // colours that pass the colour filter (all, when none i
 function matches(it, skip){
   if (skip !== 'price' && F.price.size && !F.price.has(priceOf(it))) return false;
   if (skip !== 'deco' && F.deco.size && !F.deco.has(decoOf(it))) return false;
-  if (skip !== 'fit' && F.fit.size && !(isApparel(it) && F.fit.has(fitOf(it)))) return false;
+  if (skip !== 'gender' && GENDER !== 'all' && genderOf(it) !== GENDER) return false;
   const cols = skip === 'color' ? (it.colors || []) : coloursIn(it);
   if (it.colors && it.colors.length && !cols.length) return false;
   if (skip !== 'size' && F.size.size) {           // a selected size must exist in a matching colour
@@ -96,7 +99,7 @@ function facet(key, title, options, kind){
       (o.hex ? '<span class="fsw" style="background:'+o.hex+'"></span>' : '')+
       '<span class="fl">'+esc(o.label)+'</span><span class="fn">'+o.n+'</span></label>';
   }).join('');
-  return '<div class="fgroup"><h4>'+title+'</h4><div class="'+(kind==='chip'?'fchips':'fopts')+'">'+body+'</div></div>';
+  return '<div class="fgroup g-'+key+'"><h4>'+title+'</h4><div class="'+(kind==='chip'?'fchips':'fopts')+'">'+body+'</div></div>';
 }
 function count(key, test){ return ITEMS.filter(it => matches(it, key) && test(it)).length; }
 function totalWith(test){ return ITEMS.filter(test).length; }
@@ -111,9 +114,7 @@ function renderFacets(){
     facet('price', 'Price per item', PRICES.map(([k, l]) => ({v:k, label:l,
       total: totalWith(it => priceOf(it) === k), n: count('price', it => priceOf(it) === k)})), 'check') +
     facet('deco', 'Logo', DECO.map(([k, l]) => ({v:k, label:l,
-      total: totalWith(it => decoOf(it) === k), n: count('deco', it => decoOf(it) === k)})), 'check') +
-    facet('fit', 'Fit', FITS.map(([k, l]) => ({v:k, label:l,
-      total: totalWith(it => isApparel(it) && fitOf(it) === k), n: count('fit', it => isApparel(it) && fitOf(it) === k)})), 'check');
+      total: totalWith(it => decoOf(it) === k), n: count('deco', it => decoOf(it) === k)})), 'check');
   $('fgroups').innerHTML = html || '<p class="fnone">Nothing to filter in this category.</p>';
 }
 
@@ -134,11 +135,22 @@ function card(it){
 }
 function activeChips(){
   const lab = {size:z=>'Size '+z, color:k=>(FAMILIES.find(f=>f[0]===k)||[,k])[1], price:k=>PRICES.find(p=>p[0]===k)[1],
-               deco:k=>DECO.find(d=>d[0]===k)[1], fit:k=>FITS.find(f=>f[0]===k)[1]};
+               deco:k=>DECO.find(d=>d[0]===k)[1]};
   const chips = [];
   Object.keys(F).forEach(k => F[k].forEach(v => chips.push('<button type="button" class="achip" data-k="'+k+'" data-v="'+esc(v)+'">'+esc(lab[k](v))+' <span aria-hidden="true">&times;</span><span class="vh">Remove filter</span></button>')));
   $('achips').innerHTML = chips.join('');
   const n = chips.length; $('fbadge').hidden = !n; $('fbadge').textContent = n;
+}
+// Men's / Women's / Unisex first: shown only when the category has more than one
+function renderGenders(){
+  const bar = $('gbar'), present = new Set(ITEMS.filter(isApparel).map(genderOf));
+  if (present.size < 2) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.innerHTML = GENDERS.filter(([k]) => k === 'all' || present.has(k)).map(([k, l]) => {
+    const n = ITEMS.filter(it => matches(it, 'gender') && (k === 'all' || genderOf(it) === k)).length;
+    return '<button type="button" class="gbtn g-' + k + (GENDER === k ? ' on' : '') + '" data-g="' + k + '" aria-pressed="' +
+      (GENDER === k) + '">' + l + '<span class="gn">' + n + '</span></button>';
+  }).join('');
 }
 function render(){
   const list = ITEMS.filter(it => matches(it));
@@ -148,13 +160,14 @@ function render(){
     : '<div class="noresult">No items match these filters. <button type="button" class="linkbtn" onclick="clearAll()">Clear filters</button></div>';
   $('rcount').textContent = list.length + ' of ' + ITEMS.length + ' item' + (ITEMS.length === 1 ? '' : 's');
   $('fshow').textContent = 'Show ' + list.length + ' item' + (list.length === 1 ? '' : 's');
-  renderFacets(); activeChips(); saveUrl();
+  renderGenders(); renderFacets(); activeChips(); saveUrl();
 }
 
 // ---- state <-> URL (so Back from a product returns to the same filtered view) ----
 function saveUrl(){
   const q = new URLSearchParams();
   Object.keys(F).forEach(k => { if (F[k].size) q.set(k, [...F[k]].join(',')); });
+  if (GENDER !== 'all') q.set('gender', GENDER);
   if (SORT !== 'popular') q.set('sort', SORT);
   const s = q.toString();
   history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
@@ -163,14 +176,16 @@ function loadUrl(){
   const q = new URLSearchParams(location.search);
   Object.keys(F).forEach(k => (q.get(k) || '').split(',').filter(Boolean).forEach(v => F[k].add(v)));
   SORT = q.get('sort') || 'popular'; $('sort').value = SORT;
+  GENDER = GENDERS.some(g => g[0] === q.get('gender')) ? q.get('gender') : 'all';
 }
-function clearAll(){ Object.keys(F).forEach(k => F[k].clear()); render(); }
+function clearAll(){ Object.keys(F).forEach(k => F[k].clear()); GENDER = 'all'; render(); }
 function toggle(k, v){ F[k].has(v) ? F[k].delete(v) : F[k].add(v); render(); }
 
 $('fgroups').addEventListener('click', e => { const b = e.target.closest('.fchip'); if (b && !b.disabled) toggle(b.dataset.k, b.dataset.v); });
 $('fgroups').addEventListener('change', e => { const i = e.target; if (i.dataset && i.dataset.k) toggle(i.dataset.k, i.value); });
 $('achips').addEventListener('click', e => { const b = e.target.closest('.achip'); if (b) toggle(b.dataset.k, b.dataset.v); });
 $('sort').addEventListener('change', e => { SORT = e.target.value; render(); });
+$('gbar').addEventListener('click', e => { const b = e.target.closest('.gbtn'); if (b) { GENDER = b.dataset.g; render(); } });
 $('fclear').addEventListener('click', clearAll);
 // phones: the filter panel is a drawer
 const openF = on => { document.body.classList.toggle('fopen-on', on); if (on) $('fclose').focus(); };

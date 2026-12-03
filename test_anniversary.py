@@ -244,11 +244,11 @@ print("\n=== THE CART SHOWS IT ONLY WHEN IT'S OPEN ===")
 as_user(E3, "employee")
 page = c.get("/cart").get_data(as_text=True)
 check("cart carries the open credit", '"remaining": 75.0' in page and "Dec 19, 2026" in page, True)
-check("site banner announces it", "Happy work anniversary!" in page, True)
+check("site banner announces it", "Work anniversary credit" in page, True)
 as_user("nohire@mms.com", "employee")
 page = c.get("/cart").get_data(as_text=True)
 check("no credit -> no option, no banner",
-      ("const ANNIV=null" in page, "Happy work anniversary!" in page), (True, False))
+      ("const ANNIV=null" in page, "Work anniversary credit" in page), (True, False))
 
 # =====================================================================
 print("\n=== DAILY EMAILS: ONCE EACH, RETRIED ON FAILURE, NEVER TWICE ===")

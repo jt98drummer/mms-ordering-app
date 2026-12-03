@@ -1,11 +1,27 @@
 {% extends "base.html" %}
 {% block title %}Swag & Apparel - MMS{% endblock %}
+{% block subnav %}{% include "_store_tabs.html" %}{% endblock %}
 {% block content %}
-{% include "_store_tabs.html" %}
 {% set arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' %}
 <div class="wrap">
   <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><span>Swag &amp; Apparel</span></nav>
-    <h2>Swag &amp; Apparel</h2><span class="sub">Pick a category. Every item is made to order with the MMS logo, and you see exactly how it will look before you order.</span></div></div>
+    <h2>Swag &amp; Apparel</h2><span class="sub">Everything is made to order with the MMS logo.</span></div></div>
+
+  <!-- Crew favorites: ranked by what's actually been ordered, falling back to
+       most-viewed while order volume is low (see popularity.py) -->
+  <div class="spot" id="favSpot">
+    <div class="spot-head">
+      <span class="spot-eyebrow">&#128293; Trending</span>
+      <h3 class="spot-title">What people at MMS are ordering</h3>
+      <div class="spot-sub">Based on recent orders.</div>
+    </div>
+    <div class="spot-view">
+      <button class="spot-nav spot-prev" aria-label="Previous">&#8249;</button>
+      <div class="spot-track"></div>
+      <button class="spot-nav spot-next" aria-label="Next">&#8250;</button>
+    </div>
+    <div class="spot-dots"></div>
+  </div>
 
   {% include "_rules_callout.html" %}
 
@@ -15,10 +31,14 @@
     <div class="ctiles">
       {% for c in cats if c.group == grp %}
       <a class="tile ctile" href="/swag/c/{{ c.slug }}">
+        {% if c.tile %}
+        <div class="cap"><span class="rib">{{ c.count }} style{{ '' if c.count == 1 else 's' }}</span><img src="{{ c.tile }}" alt="{{ c.title }}: {{ c.covers|map(attribute='name')|join(', ') }}" loading="lazy"></div>
+        {% else %}
         <div class="cap collage n{{ c.covers|length }}">
           {% for x in c.covers %}<img src="{{ x.img }}" alt="{{ x.name }}" loading="lazy">{% endfor %}
           <span class="rib">{{ c.count }} style{{ '' if c.count == 1 else 's' }}</span>
         </div>
+        {% endif %}
         <div class="body"><h3>{{ c.title }}</h3>
           <p>{{ c.blurb }}</p>
           <div class="meta"><span>From ${{ '%.2f'|format(c.price_from) }}</span>
@@ -30,23 +50,8 @@
     </div>
   </section>
   {% endfor %}
-  <p class="browseall"><a href="/swag/c/all">Browse all {{ total }} items with filters {{ arrow|safe }}</a></p>
+  <p class="browseall"><a href="/swag/c/all">See all {{ total }} items {{ arrow|safe }}</a></p>
 
-  <!-- Crew favorites: ranked by what's actually been ordered, falling back to
-       most-viewed while order volume is low (see popularity.py) -->
-  <div class="spot" id="favSpot">
-    <div class="spot-head">
-      <span class="spot-eyebrow">&#128293; Crew favorites</span>
-      <h3 class="spot-title">What the team is actually ordering</h3>
-      <div class="spot-sub">Ranked by real orders across MMS &mdash; updates on its own as people buy.</div>
-    </div>
-    <div class="spot-view">
-      <button class="spot-nav spot-prev" aria-label="Previous">&#8249;</button>
-      <div class="spot-track"></div>
-      <button class="spot-nav spot-next" aria-label="Next">&#8250;</button>
-    </div>
-    <div class="spot-dots"></div>
-  </div>
 </div>
 {% endblock %}
 {% block scripts %}

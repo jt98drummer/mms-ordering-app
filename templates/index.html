@@ -8,8 +8,8 @@
 <section class="hero"><div class="inner">
   <div>
     <div class="eyebrow">{{ 'Welcome back, ' ~ first if first else 'Material Ordering Hub' }}</div>
-    <h1>Everything you need to represent MMS, <span class="accent">in one place.</span></h1>
-    <p>Business cards, approved print documents, and branded apparel &mdash; with the real cost shown before you order and the right approval built in for your role.</p>
+    <h1>Order MMS cards, documents <span class="accent">and apparel.</span></h1>
+    <p>Business cards, approved print documents and MMS apparel. You'll see the cost before you order, and anything that needs approval goes to your manager.</p>
     <div class="actions">
       <a class="btn gold" href="#stores">Start an order</a>
       <a class="btn onnavy" href="/cart">View your cart</a>
@@ -52,9 +52,9 @@
 <div class="wrap" id="stores">
   <div class="tiles">
     <a class="tile cards" href="/cards">
-      <div class="cap"><span class="rib">Business cards</span><img src="/asset/tiles/cards.jpg" alt=""></div>
+      <div class="cap"><span class="rib">Business cards</span><img src="/asset/tiles/cards.jpg?v={{ asset_v('tiles/cards.jpg') }}" alt=""></div>
       <div class="body"><h3>Business Cards</h3>
-        <p>Enter your details and watch your card update live, QR code included. See the exact print cost, shipping and delivery date before you add it.</p>
+        <p>Type in your details and the card preview fills in as you go, QR code included. Cost, shipping and delivery date show up in the cart.</p>
         <div class="meta">
           {% if fast %}<span class="ok">Places immediately</span>{% else %}<span class="ap">Manager approval</span>{% endif %}
           <span>Up to {{ caps.card_fse if fast else caps.card_emp }} per order</span>
@@ -62,9 +62,9 @@
         <span class="arrowlink">Design your card {{ arrow|safe }}</span></div>
     </a>
     <a class="tile docs" href="/documents">
-      <div class="cap"><span class="rib">Print materials</span><img src="/asset/tiles/documents.jpg" alt=""></div>
+      <div class="cap"><span class="rib">Print materials</span><img src="/asset/tiles/documents.jpg?v={{ asset_v('tiles/documents.jpg') }}" alt=""></div>
       <div class="body"><h3>Documents &amp; Literature</h3>
-        <p>Approved flyers, line cards and sales guides for MMS and Signal &mdash; always the current version, printed and shipped to you.</p>
+        <p>Approved flyers, line cards and sales guides for MMS and Signal, printed and shipped to you.</p>
         <div class="meta">
           {% if fast %}<span class="ok">Places immediately</span>{% else %}<span class="ap">Manager approval</span>{% endif %}
           <span>Up to {{ caps.doc_max }} each</span>
@@ -72,9 +72,9 @@
         <span class="arrowlink">Browse documents {{ arrow|safe }}</span></div>
     </a>
     <a class="tile swag" href="/swag">
-      <div class="cap"><span class="rib">Swag &amp; apparel</span><img src="/asset/tiles/swag.jpg" alt=""></div>
+      <div class="cap"><span class="rib">Swag &amp; apparel</span><img src="/asset/tiles/swag.jpg?v={{ asset_v('tiles/swag.jpg') }}" alt=""></div>
       <div class="body"><h3>Swag &amp; Apparel</h3>
-        <p>Branded apparel and event giveaways. Pick a colour and logo and you&rsquo;ll see exactly how it will look before you order.</p>
+        <p>Polos, jackets, hats and giveaways with the MMS logo. The pictures show the logo the way it will be printed or stitched.</p>
         <div class="meta">
           {% if role == 'manager' %}<span class="ok">No budget limit</span>
           {% elif budget %}<span class="ok">${{ '%.0f'|format(budget.remaining) }} left this period</span>
@@ -87,11 +87,11 @@
 
   <div class="section">
     <div class="eyebrow2">How it works</div>
-    <h2 class="h">One cart, one checkout, the right approval</h2>
+    <h2 class="h">How ordering works</h2>
     <div class="steps">
-      <div class="step"><div class="n">1</div><h4>Sign in with Microsoft 365</h4><p>Your role sets the rules you see &mdash; no forms to figure out who approves what.</p></div>
-      <div class="step"><div class="n">2</div><h4>Add from any store</h4><p>Business cards, documents and swag all go into one cart and check out together.</p></div>
-      <div class="step"><div class="n">3</div><h4>Say what it&rsquo;s for</h4><p>Orders go to the printer (or your manager first), and a receipt goes to accounting automatically.</p></div>
+      <div class="step"><div class="n">1</div><h4>Sign in with Microsoft 365</h4><p>The site knows your role, so it knows whether your order needs approval.</p></div>
+      <div class="step"><div class="n">2</div><h4>Add from any store</h4><p>Cards, documents and swag all go in one cart and check out together.</p></div>
+      <div class="step"><div class="n">3</div><h4>Say what it&rsquo;s for</h4><p>Your order goes to the printer, or to your manager first if it needs approval. Accounting gets the receipt.</p></div>
     </div>
   </div>
 </div>

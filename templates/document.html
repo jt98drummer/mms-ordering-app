@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}{{ doc.title }} - MMS Documents{% endblock %}
+{% block content %}
+<style>
+  .docp{max-width:1120px;margin:14px auto 40px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:36px;align-items:start}
+  @media(max-width:860px){.docp{grid-template-columns:1fr;gap:22px}}
+  .docp-page{display:flex;align-items:center;justify-content:center;width:100%;padding:22px;background:#eef1f5;border:1px solid var(--line);
+    border-radius:14px;position:relative;cursor:zoom-in;font:inherit}
+  .docp-page img{display:block;max-width:100%;max-height:max(380px,calc(100vh - 330px));width:auto;height:auto;background:#fff;box-shadow:0 14px 30px -14px rgba(20,31,41,.45),0 1px 3px rgba(20,31,41,.12)}
+  .docp-zoom{position:absolute;right:12px;bottom:12px;display:inline-flex;align-items:center;gap:6px;background:var(--navy);color:#fff;
+    font-size:12px;font-weight:800;padding:7px 12px;border-radius:999px;box-shadow:var(--sh-2)}
+  .docp-zoom svg{width:15px;height:15px}
+  .docp-page:hover .docp-zoom{background:#c8102e}
+  .docp-page:focus-visible,.docp-th:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+  .docp-thumbs{display:flex;gap:12px;margin-top:12px}
+  .docp-th{display:flex;flex-direction:column;align-items:center;gap:6px;background:#fff;border:2px solid var(--line);border-radius:10px;
+    padding:8px 8px 6px;cursor:pointer;font:inherit;font-size:12px;font-weight:800;color:var(--muted)}
+  .docp-th img{height:92px;width:auto;display:block;box-shadow:0 2px 6px rgba(20,31,41,.18)}
+  .docp-th:hover{border-color:var(--line-2);color:var(--navy)}
+  .docp-th.on{border-color:var(--navy);color:var(--navy);box-shadow:inset 0 -3px 0 var(--gold)}
+  .docp-pdf{display:inline-block;margin-top:14px;color:var(--navy);font-weight:700;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+  .docp-pdf:hover{color:#c8102e}
+  .docp-info{position:sticky;top:96px}
+  .docp-info .badges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .bdg.internal{background:var(--navy);color:#fff}
+  .docp-name{font-size:28px;font-weight:800;color:var(--navy);margin:0 0 14px;line-height:1.15}
+  .docp-facts{margin:0 0 22px;padding-left:18px;color:#4a5763;font-size:14px;line-height:1.6}
+  .docp-order{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:var(--sh-1)}
+  .docp-order label{display:block;font-weight:800;color:var(--navy);font-size:14px;margin-bottom:10px}
+  .docp-order .qtyrow{display:flex;align-items:center;gap:12px}
+  .docp-order .qtyrow input{width:92px;padding:11px;border:1px solid var(--line-2);border-radius:10px;font-size:15px;font-family:inherit}
+  .docp-order .qtyrow .btn{flex:1}
+  .docp-cart{display:inline-block;margin-top:12px;color:var(--navy);font-weight:800;font-size:13px}
+  .docp-cart:hover{color:#c8102e}
+  @media(max-width:860px){.docp-info{position:static}.docp-name{font-size:23px}.docp-page{padding:12px}.docp-page img{max-height:none}}
+  .docp-lb{position:fixed;inset:0;z-index:200;background:rgba(15,22,30,.92);display:none;overflow:auto;padding:56px 16px 24px;cursor:zoom-out}
+  .docp-lb.show{display:block}
+  .docp-lb img{display:block;margin:0 auto;width:min(1400px,100%);height:auto;background:#fff;cursor:default}
+  .docp-lbx{position:fixed;top:12px;right:16px;width:42px;height:42px;border-radius:50%;border:0;background:#fff;color:var(--navy);
+    font-size:26px;line-height:1;cursor:pointer;box-shadow:var(--sh-2)}
+  .docp-lbx:hover{background:var(--gold)}
+</style>
+<div class="wrap">
+  <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><a href="/documents">Documents</a><span class="sep">/</span><span>{{ doc.title }}</span></nav></div></div>
+
+  <div class="docp">
+    <div class="docp-view">
+      {% if pages %}
+      <button type="button" class="docp-page" id="pageBtn" aria-label="Zoom in on this page">
+        <img id="pageImg" src="{{ pages[0] }}" alt="{{ doc.title }}, page 1">
+        <span class="docp-zoom"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M11 8v6M8 11h6"/></svg>Zoom</span>
+      </button>
+      {% if pages|length > 1 %}
+      <div class="docp-thumbs" role="tablist" aria-label="Pages">
+        {% for p in pages %}
+        <button type="button" class="docp-th{% if loop.first %} on{% endif %}" data-i="{{ loop.index0 }}" role="tab" aria-selected="{{ 'true' if loop.first else 'false' }}" aria-label="Show {% if pages|length == 2 %}{{ 'the front' if loop.first else 'the back' }}{% else %}page {{ loop.index }}{% endif %}">
+          <img src="{{ p }}" alt=""><span>{% if pages|length == 2 %}{{ 'Front' if loop.first else 'Back' }}{% else %}Page {{ loop.index }}{% endif %}</span></button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% else %}
+      <div class="docp-page"><img src="/static/thumbs/{{ doc.thumb }}" alt="{{ doc.title }}"></div>
+      {% endif %}
+      <a class="docp-pdf" href="/flyerpdf/{{ doc.id }}" target="_blank" rel="noopener">Open the PDF in a new tab</a>
+    </div>
+
+    <div class="docp-info">
+      <div class="badges">
+        <span class="bdg {{ 'sig' if doc.division == 'Signal' else 'mms' }}">{{ doc.division }}</span>
+        <span class="bdg type">{{ doc.doc_type }}</span>
+        {% if doc.audience == 'Internal' %}<span class="bdg internal">Internal use only</span>{% endif %}
+      </div>
+      <h1 class="docp-name">{{ doc.title }}</h1>
+      <ul class="docp-facts">
+        <li>{% if pages|length == 2 %}2 pages, printed front and back{% elif pages|length > 2 %}{{ pages|length }} pages{% else %}1 page{% endif %}</li>
+        {% if paper %}<li>Printed on {{ paper }}</li>{% endif %}
+        <li>Up to {{ doc_max }} copies per order, on the company card</li>
+      </ul>
+      <div class="docp-order">
+        <label for="qty">How many copies?</label>
+        <div class="qtyrow"><input type="number" id="qty" min="1" max="{{ doc_max }}" value="{{ [25, doc_max]|min }}">
+          <button class="btn gold" id="addBtn" type="button">Add to cart</button></div>
+        <div class="fineprint">You'll see the printing cost, shipping and delivery date in the cart.</div>
+        <a class="docp-cart" href="/cart">Go to cart &rarr;</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="docp-lb" id="lb" role="dialog" aria-modal="true" aria-label="{{ doc.title }}">
+  <button type="button" class="docp-lbx" id="lbClose" aria-label="Close">&times;</button>
+  <img id="lbImg" src="" alt="">
+</div>
+{% endblock %}
+{% block scripts %}<script>
+const DOC = {{ {"id": doc.id, "title": doc.title, "thumb": doc.thumb, "meta": doc.division ~ " · " ~ doc.doc_type}|tojson }};
+const PAGES = {{ pages|tojson }};
+const DOC_MAX = {{ doc_max }};
+const $ = id => document.getElementById(id);
+let cur = 0;
+function show(i){
+  cur = i;
+  $('pageImg').src = PAGES[i];
+  $('pageImg').alt = DOC.title + ', page ' + (i + 1);
+  document.querySelectorAll('.docp-th').forEach(b => { const on = +b.dataset.i === i; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+}
+document.querySelectorAll('.docp-th').forEach(b => b.addEventListener('click', () => show(+b.dataset.i)));
+function openLb(){ $('lbImg').src = PAGES[cur]; $('lbImg').alt = $('pageImg').alt; $('lb').classList.add('show'); document.body.style.overflow = 'hidden'; $('lbClose').focus(); }
+function closeLb(){ $('lb').classList.remove('show'); document.body.style.overflow = ''; if ($('pageBtn')) $('pageBtn').focus(); }
+if ($('pageBtn')) $('pageBtn').addEventListener('click', openLb);
+$('lbClose').addEventListener('click', closeLb);
+$('lb').addEventListener('click', e => { if (e.target === $('lb')) closeLb(); });
+document.addEventListener('keydown', e => {
+  if (!$('lb').classList.contains('show')) return;
+  if (e.key === 'Escape') closeLb();
+  if (PAGES.length > 1 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { show((cur + (e.key === 'ArrowRight' ? 1 : PAGES.length - 1)) % PAGES.length); $('lbImg').src = PAGES[cur]; }
+});
+
+const existing = cartOfType('doc').find(i => i.id === DOC.id);
+if (existing) { $('qty').value = existing.qty; $('addBtn').textContent = 'Update quantity'; }
+$('qty').addEventListener('input', () => { const v = parseInt($('qty').value || '0', 10); if (v > DOC_MAX) $('qty').value = DOC_MAX; });
+$('addBtn').addEventListener('click', () => {
+  const q = parseInt($('qty').value, 10);
+  if (!q || q < 1 || q > DOC_MAX) {
+    $('mTitle').textContent = 'Check the quantity';
+    $('mBody').textContent = 'Enter between 1 and ' + DOC_MAX + ' copies.';
+    $('modalBg').classList.add('show'); return;
+  }
+  const had = cartOfType('doc').some(i => i.id === DOC.id);
+  cartAddDoc(DOC.id, DOC.title, q, DOC.thumb, DOC.meta);
+  renderCartBadge();
+  toast(had ? 'Quantity updated' : 'Added to cart');
+  $('addBtn').textContent = 'Update quantity';
+});
+</script>{% endblock %}

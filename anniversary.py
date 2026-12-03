@@ -231,23 +231,23 @@ def email_for(kind, name, st):
     amt = "$%.2f" % st["remaining"] if st["remaining"] % 1 else "$%d" % st["remaining"]
     btn = ('<p style="margin:18px 0"><a href="%s" style="background:#c8102e;color:#fff;padding:11px 20px;'
            'border-radius:8px;text-decoration:none;font-weight:700">Shop the MMS store</a></p>' % shop)
-    how = ("At checkout choose <b>Anniversary credit</b>. It pays for the items; shipping and tax are on MMS. "
-           "No approval needed, and you can split it across several orders.")
+    how = ("At checkout, pick <b>Anniversary credit</b>. It pays for the items and MMS pays shipping and tax. "
+           "You don't need approval, and you can spread it over more than one order.")
     if kind == "start":
         subj = "Happy work anniversary, %s! You have %s to spend in the MMS store" % (_first(name), amt)
         lead = ("<h2 style='color:#1e2d3b;margin:0 0 8px'>Happy %d-year work anniversary, %s!</h2>"
-                "<p>Thank you for everything you do. To celebrate, you have <b>%s</b> to spend on anything "
-                "you like in the MMS swag store &mdash; on the company.</p>"
+                "<p>Thanks for all you do. You have <b>%s</b> to spend on whatever you like in the MMS "
+                "swag store, and MMS is paying.</p>"
                 % (st["years"], _first(name), amt))
     else:
         subj = "Reminder: your %s anniversary credit expires %s" % (amt, st["last_day_h"])
         lead = ("<h2 style='color:#1e2d3b;margin:0 0 8px'>Your anniversary credit expires soon</h2>"
-                "<p>Hi %s &mdash; you still have <b>%s</b> to spend in the MMS swag store, but only for "
+                "<p>Hi %s, you still have <b>%s</b> to spend in the MMS swag store. It's good for "
                 "<b>%d more day%s</b>.</p>" % (_first(name), amt, st["days_left"],
                                                "" if st["days_left"] == 1 else "s"))
     html = ("<div style='font-family:Arial,sans-serif;color:#22303c;max-width:600px'>%s"
             "<p style='background:#fdecee;border:1px solid #f3c2c9;color:#8a1020;padding:10px 14px;"
-            "border-radius:8px'><b>Use it by %s.</b> It's use it or lose it: whatever is left after that "
+            "border-radius:8px'><b>Use it by %s.</b> It's use it or lose it, so anything left after that "
             "day expires.</p><p>%s</p>%s</div>" % (lead, st["last_day_h"], how, btn))
     return subj, html
 

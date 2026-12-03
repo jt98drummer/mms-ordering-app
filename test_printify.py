@@ -104,6 +104,7 @@ def _fake_req(method, path, payload=None, timeout=60):
 printify._req = _fake_req
 printify.POLL_SECONDS = 0
 app._run_later = lambda fn: fn()          # background retries run inline in tests
+app.PRINTIFY_LATER_TRIES, app.PRINTIFY_LATER_PAUSE = 1, 0
 STATUS = {"seq": []}                      # statuses Printify reports for the order, in turn
 
 
@@ -228,6 +229,17 @@ REPLY.pop("/cancel.json")
 check("test-mode cancel keeps failing -> ops told to cancel by hand NOW",
       (len(calls("/cancel.json")), "cancel Printify order" in (ALERTS[0][0] if ALERTS else "")), (4, True))
 
+import glob as _glob
+todos = _glob.glob(os.path.join(config.PENDING_DIR, "printify-*.todo"))
+check("a cancel that keeps failing is written down, so a later sweep can finish it", len(todos) >= 1, True)
+for _p in todos:                                         # pretend the server restarted 20 minutes later
+    _d = json.load(open(_p)); _d["created"] -= 20 * 60; json.dump(_d, open(_p, "w"))
+CALLS.clear(); ALERTS.clear()
+app._printify_sweep()
+check("...the health-check sweep finishes it and clears the note (no second alert)",
+      (len(calls("/cancel.json")) >= 1, _glob.glob(os.path.join(config.PENDING_DIR, "printify-*.todo")), ALERTS),
+      (True, [], []))
+
 # The real behaviour found with the first live test order: Printify won't cancel or
 # release while it is still calculating costs. The app waits that out.
 config.PRINTIFY_MODE = "draft"
@@ -244,6 +256,16 @@ CALLS.clear(); ALERTS.clear()
 st, j = co([POLO])
 check("live: waits through 'cost-calculation', then releases once - no alert",
       (len(calls("send_to_production")), ALERTS), (1, []))
+
+_rv = printful.resolve_variant
+printful.resolve_variant = lambda *a: None               # e.g. Printful discontinued the product
+config.PRINTIFY_MODE = "draft"
+as_user("boss3@mms.com", "manager")
+CALLS.clear(); ALERTS.clear(); PF["calls"] = 0
+st, j = co([POLO, STICKER])
+printful.resolve_variant = _rv
+check("a Printful item the vendor can't match fails the order (never silently dropped)",
+      (st, PF["calls"], len(ALERTS), len(calls("/cancel.json"))), (502, 0, 1, 1))
 
 print("\n=== MONEY: PRICED FROM THE CATALOG, PER SIZE ===")
 config.PRINTIFY_MODE = "dry"
@@ -273,7 +295,7 @@ check("product page renders a Printify item with its Printify preview",
       "j763__" in page and ".jpg" in page, True)
 check("the store lists the new line (under its categories)",
       all(x in c.get("/swag/c/" + slug).get_data(as_text=True)
-          for slug, x in (("polos", "MMS Stretch Golf Polo"), ("outerwear", "MMS Duck Cloth Work Jacket"))), True)
+          for slug, x in (("polos", "Mercer+Mettle Men's Stretch Jersey Polo"), ("outerwear", "CornerStone Unisex Duck Cloth Work Jacket"))), True)
 
 print("\n=== SHOP BY CATEGORY (tiles -> filtered category -> product) ===")
 import re as _re

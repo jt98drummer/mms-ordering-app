@@ -3,6 +3,7 @@ Build the Printify apparel line (Jayce's launch picks, 2026-12-01).
 
   python gen_printify.py build [key ...]   create the Printify products, previews and catalog entries
   python gen_printify.py retire            unpublish the Printful apparel these picks replace
+  python gen_printify.py descriptions      use each vendor's own product description (Printify / Printful)
   python gen_printify.py cleanup [--yes]   delete MMS TEMPLATE / PROBE products the catalog doesn't use
 
 For each pick:
@@ -68,6 +69,25 @@ PICKS = [
 
 # The Printful apparel these picks replace (Jayce: "orient what we currently have around the ideas").
 RETIRE = ["ap1", "ap2", "ap8", "ap9", "ap12", "ap13", "ap14", "ap15", "ap17", "ap18", "ap19", "ap20"]
+
+
+def vendor_name(brand, title):
+    """'Mercer+Mettle™' + 'Mercer+Mettle™ Men's Stretch Jersey Polo' -> "Mercer+Mettle Men's Stretch Jersey Polo"."""
+    clean = lambda t: re.sub(r"\s+", " ", re.sub(r"[\u00ae\u2122\ufffd]|\(Embroidery\)", "", t or "")).strip(" -|")
+    b, t = clean(brand), clean(title)
+    if b and b.lower() != "generic brand" and not t.lower().startswith(b.lower()):
+        t = b + " " + t
+    return t
+
+
+def gender_of(title):
+    """Men's / Women's / Unisex, from the vendor's own product name."""
+    t = (title or "").lower()
+    if "women" in t or "ladies" in t:
+        return "womens"
+    if "men's" in t or "mens " in t:
+        return "mens"
+    return "unisex"
 
 
 def slug(s):
@@ -232,12 +252,17 @@ def build(pick):
             im.save(os.path.join(PROD_DIR, "%s.jpg" % key), quality=86)
         time.sleep(0.1)
 
+    st, bpd = printify._req("GET", "/catalog/blueprints/%d.json" % bp)
+    bpd = bpd if st == 200 and isinstance(bpd, dict) else {}
+    paras, specs = vendor_text(bpd.get("description", ""))
     entry = {
-        "id": key, "name": name, "group": "Apparel", "category": cat, "icon": "shirt",
+        "id": key, "name": vendor_name(bpd.get("brand"), bpd.get("title")) or name, "group": "Apparel",
+        "category": cat, "icon": "shirt", "gender": gender_of(bpd.get("title") or name),
+        "specs": specs, "desc_source": "printify",
         "colors": colours, "sizes": sizes, "price": round(min(reg or cost.values()), 2),
         "price_by_size": {s: round(cost[s], 2) for s in sizes},
         "decoration": dec, "fulfillment": "printify", "image": "/asset/products/%s.jpg" % key,
-        "published": True, "desc": desc,
+        "published": True, "desc": "\n\n".join(paras),
         "color_hex": {c: (hexes.get(c) or [branding.color_hex(c)])[-1] for c in colours},   # body shade
         "fixed_logo": {c: logos[c] for c in colours},
         "sizes_by_color": {c: [z for z in sizes if "%s|%s" % (c, z) in variants] for c in colours},
@@ -263,6 +288,61 @@ def save_entry(entry):
         json.dump(items, f, indent=2, ensure_ascii=False)
 
 
+def vendor_text(raw):
+    """A vendor description (Printify HTML or Printful text) -> (paragraphs, specs),
+    in the vendor's own words. Bullet lines (".:", "•", "-") become specs."""
+    import html as _html
+    t = raw or ""
+    t = re.sub(r"(?i)<\s*br\s*/?>|</\s*(p|div|li|h\d)\s*>", "\n", t)
+    t = re.sub(r"<[^>]+>", "", t)
+    t = _html.unescape(t).replace("\r", "")
+    paras, specs = [], []
+    for line in (l.strip() for l in t.split("\n")):
+        if not line:
+            continue
+        m = re.match(r"^(?:\.:|•|-|\*)\s*(.+)$", line)
+        if m:
+            specs.append(m.group(1).strip())
+        else:
+            paras.append(line)
+    return paras, specs
+
+
+def descriptions():
+    """Replace every published item's description with the vendor's own."""
+    import printful
+    items = json.load(open(CATALOG, encoding="utf-8"))
+    for it in items:
+        if not it.get("published"):
+            continue
+        raw = ""
+        if it.get("printify"):
+            st, d = printify._req("GET", "/catalog/blueprints/%d.json" % it["printify"]["blueprint_id"])
+            raw = (d or {}).get("description", "") if st == 200 else ""
+        elif (it.get("printful") or {}).get("product_id"):
+            st, d = printful._req("GET", "/products/%s" % it["printful"]["product_id"])
+            raw = (((d or {}).get("result") or {}).get("product") or {}).get("description", "") if st == 200 else ""
+        paras, specs = vendor_text(raw)
+        vname = ""
+        if it.get("printify"):
+            vname = vendor_name((d or {}).get("brand"), (d or {}).get("title"))
+        elif (it.get("printful") or {}).get("product_id") and raw:
+            pr = ((d or {}).get("result") or {}).get("product") or {}
+            # Printful titles read "Unisex Staple T-Shirt | Bella + Canvas 3001"
+            parts = [x.strip() for x in (pr.get("title") or "").split("|")]
+            vname = vendor_name(parts[1].rsplit(" ", 1)[0] if len(parts) > 1 else "", parts[0])
+        if vname:
+            it["name"] = vname
+        if not (paras or specs):
+            print("%-7s no vendor description found - left empty" % it["id"])
+        it["desc"] = "\n\n".join(paras)
+        it["specs"] = specs
+        it["desc_source"] = "printify" if it.get("printify") else ("printful" if it.get("printful") else "")
+        print("%-7s %d paragraph(s), %d spec(s)" % (it["id"], len(paras), len(specs)))
+    with open(CATALOG, "w", encoding="utf-8") as f:
+        json.dump(items, f, indent=2, ensure_ascii=False)
+
+
 def main(argv):
     if not config.PRINTIFY_API_KEY:
         sys.exit("PRINTIFY_API_KEY is not set (.env)")
@@ -277,6 +357,8 @@ def main(argv):
             print("%-7s %-38s $%6.2f  %2d colours  %s%s" % (
                 entry["id"], entry["name"], entry["price"], len(entry["colors"]), entry["printify"]["product_id"],
                 ("   dropped (logo won't read): " + ", ".join(dropped)) if dropped else ""))
+    elif cmd == "descriptions":
+        descriptions()
     elif cmd == "retire":
         items = json.load(open(CATALOG, encoding="utf-8"))
         for it in items:

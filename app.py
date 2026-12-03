@@ -54,10 +54,21 @@ for _s in SWAG:
     _s["img_variants"] = _iv
 
 
+def _file_v(folder, name):
+    """Cache-buster for a static file: its modification time. When the file changes,
+    its URL changes, so a browser can never keep using an old stylesheet or image."""
+    try:
+        return int(os.path.getmtime(os.path.join(folder, name)))
+    except OSError:
+        return 0
+
+
 @app.context_processor
 def inject_globals():
     u = auth.current_user()
     return {
+        "static_v": lambda name: _file_v(app.static_folder, name),
+        "asset_v": lambda name: _file_v(config.ASSET_DIR, name),
         "mode": config.GELATO_MODE,
         "user": u,
         "auth_enabled": config.AUTH_ENABLED,
@@ -215,7 +226,7 @@ def _receipt_html(o):
             o.get("ship_summary", "-"), config.GELATO_MODE.upper()))
 
 _VENDOR_NAMES = {"printful": "Printful", "printify": "Printify", "gelato": "Gelato", "vendor": "vendor PO"}
-TAX_NOTE = "Totals are before sales tax &mdash; the vendor adds it to its charge where it applies."
+TAX_NOTE = "Totals are before sales tax. The vendor adds tax where it applies."
 PAID_NOTE = ("This is the full amount charged to your card: the items, shipping, the vendor's sales tax "
              "and fees, and the card processing fee. MMS pays none of it.")
 
@@ -248,27 +259,27 @@ def _send_receipts(orders):
     ids = ", ".join(o["oid"] for o in orders)
     summary = ""
     if len(orders) > 1:
-        rows = "".join("<li><b>%s</b> &mdash; order %s &middot; %s &middot; billed by %s</li>"
+        rows = "".join("<li><b>%s</b>: order %s &middot; %s &middot; billed by %s</li>"
                        % (o["store"], o["oid"], o.get("total", "-"), _vendor_of(o)) for o in orders)
         summary = ('<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px;background:#f7f7f7;'
-                   'border-radius:8px;padding:12px 16px;margin-bottom:16px"><b>One checkout, %d vendor orders</b>'
-                   ' &mdash; each is a separate charge on the company card:<ul style="margin:6px 0 0">%s</ul></div>'
+                   'border-radius:8px;padding:12px 16px;margin-bottom:16px"><b>This checkout made %d orders.</b>'
+                   ' Each one is a separate charge on the company card:<ul style="margin:6px 0 0">%s</ul></div>'
                    % (len(orders), rows))
     banner = ""
     if personal:
         ref = first.get("stripe_payment_intent") or ""
         banner = ('<div style="font-family:Arial,sans-serif;max-width:640px;background:#fdecee;border:1px solid #f3c2c9;'
                   'color:#8a1020;padding:12px 16px;border-radius:8px;margin-bottom:16px"><b>Paid with your personal '
-                  'card &mdash; this purchase is NOT reimbursable.</b> Keep this email as your receipt.%s</div>'
+                  'card. This purchase is NOT reimbursable.</b> Keep this email as your receipt.%s</div>'
                   % ((" Card payment reference: %s." % ref) if ref else ""))
     ann = [o for o in orders if o.get("anniv")]
     if ann:
         a = ann[0]["anniv"]
         banner += ('<div style="font-family:Arial,sans-serif;max-width:640px;background:#eef6ee;border:1px solid '
                    '#bfdcc0;color:#1f5a24;padding:12px 16px;border-radius:8px;margin-bottom:16px"><b>Work-anniversary '
-                   'gift</b> (%d-year) &mdash; %s used %s of their %s anniversary credit on the items (%s left, '
-                   'expires %s). Placed without approval under the anniversary policy; shipping and any sales tax '
-                   'are paid by MMS on top.</div>'
+                   'gift</b> (%d years). %s used %s of their %s anniversary credit on the items (%s left, '
+                   'expires %s). Anniversary orders don\'t need approval. MMS pays the shipping and any sales '
+                   'tax.</div>'
                    % (a["years"], first["orderer"], _money(a["used"]), _money(config.ANNIV_CREDIT_USD),
                       _money(a["remaining"]), a["last_day_h"]))
     note = PAID_NOTE if (personal and first.get("charge")) else TAX_NOTE
@@ -310,7 +321,7 @@ def _notify_approver(orders, approver_email, key=None):
     for o in orders:
         rows = "".join("<li>%s%s%s</li>" % (i["desc"],
                                             (" &times; %s" % i["qty"]) if i.get("qty") not in ("", None) else "",
-                                            (" &mdash; %s" % i["line"]) if i.get("line") not in ("", "-", None) else "")
+                                            (": %s" % i["line"]) if i.get("line") not in ("", "-", None) else "")
                        for i in o["lines"])
         budget_note = ('<div style="color:#8a6100;font-size:13px">Over their remaining swag budget.</div>'
                        if o.get("over_budget") else "")
@@ -326,7 +337,7 @@ def _notify_approver(orders, approver_email, key=None):
             total_txt = "see each order"
     stores = " + ".join(o["store"] for o in orders)
     html = ("""<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px">
-<h2 style="color:#1e2d3b;margin:0 0 6px">Approval needed &mdash; %s</h2>
+<h2 style="color:#1e2d3b;margin:0 0 6px">Approval needed: %s</h2>
 <p><b>%s</b> &lt;%s&gt; (%s) requests to order on the <b>company card</b>:</p>
 %s
 <p style="color:#6b7884;font-size:12px">%s</p>
@@ -335,7 +346,7 @@ def _notify_approver(orders, approver_email, key=None):
 <a href="%s" style="background:#2f7a34;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700">Approve &amp; place %s</a>
 &nbsp;&nbsp;
 <a href="%s" style="background:#c8102e;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700">Reject</a></p>
-<p style="color:#6b7884;font-size:12px">One click covers everything above. If approved, it places automatically and a receipt goes to accounting.</p>
+<p style="color:#6b7884;font-size:12px">One click covers everything above. Once you approve, the order is placed and accounting gets the receipt.</p>
 </div>""" % (stores, o0["orderer"], o0["orderer_email"], o0["role"], sections, TAX_NOTE,
             o0["purpose"], o0.get("recipient_ctx", "-"), o0.get("justification", "-"),
             ok_url, "both orders" if len(orders) > 1 else "order", no_url))
@@ -423,6 +434,12 @@ def _printful_parts(order, items):
                 it_item["options"] = [{"id": pf.get("thread_option") or "thread_colors",
                                        "value": branding.printful_threads(logo_key)}]
             pf_items.append(it_item)
+        else:
+            # Never drop a line quietly: an item Printful can't match (discontinued product,
+            # colour/size gone) must fail the order, not vanish from it while the shopper
+            # is told everything was placed.
+            raise RuntimeError("Printful has no variant for %s in %s / %s (product %s)"
+                               % (i.get("name") or i.get("id"), i.get("color"), i.get("size"), pid))
     sh = order.get("_ship", {})
     rcpt = {"name": (sh.get("firstName","") + " " + sh.get("lastName","")).strip() or "MMS Team",
             "address1": sh.get("addressLine1",""), "city": sh.get("city",""),
@@ -558,12 +575,23 @@ def _run_later(fn):
     threading.Thread(target=fn, daemon=True).start()
 
 
+PRINTIFY_LATER_TRIES = 30       # background retries ...
+PRINTIFY_LATER_PAUSE = 20       # ... this many seconds apart (about 10 minutes in all)
+
+
+def _printify_todo_path(pid):
+    return os.path.join(config.PENDING_DIR, "printify-%s.todo" % pid)
+
+
 def _printify_act(order, pid, action, why):
     """Cancel or release a held Printify order. Printify refuses both while it is
-    still calculating costs (a few seconds after creation), so wait that out:
-    briefly inside the request, then in the background so checkout never hangs.
-    Only if that fails too does a human get told - loudly, because Printify
-    releases held orders to production on its own after its approval delay."""
+    still calculating costs (seconds after creation, sometimes longer), so:
+      1. try briefly inside the request;
+      2. keep trying in the background for about 10 minutes;
+      3. the job is also written to disk (PENDING_DIR/printify-<id>.todo), so the
+         health-check sweep finishes it even if the server restarts meanwhile.
+    Ops is emailed only if all of that fails - loudly, because Printify releases
+    held orders to production on its own after its approval delay (24 h)."""
     fn = printify.cancel if action == "cancel" else printify.send_to_production
     flag = "cancelled" if action == "cancel" else "sent_to_production"
 
@@ -579,21 +607,66 @@ def _printify_act(order, pid, action, why):
     order.setdefault("printify_result", {})[flag] = ok
     if ok:
         return
-    snapshot = json.loads(json.dumps(order, default=str))
     if action == "cancel":
         msg = ("cancel Printify order %s by hand NOW (%s) - otherwise Printify sends it to production "
                "automatically" % (pid, why))
     else:
         msg = ("Printify order %s was accepted but NOT sent to production - release it in the Printify "
                "dashboard (Orders)" % pid)
+    todo = {"pid": pid, "action": action, "msg": msg, "created": time.time(), "alerted": False,
+            "order": json.loads(json.dumps(order, default=str))}
+    with open(_printify_todo_path(pid), "w") as f:
+        json.dump(todo, f)
 
     def later():
-        ok2, res2 = attempt(240)
-        if ok2:
-            app.logger.info("Printify order %s %s after waiting", pid, flag)
-        else:
-            _alert_ops(snapshot, msg, res2, placed=True)
+        res2 = None
+        for n in range(PRINTIFY_LATER_TRIES):
+            ok2, res2 = attempt(30)
+            if ok2:
+                app.logger.info("Printify order %s %s after waiting", pid, flag)
+                try:
+                    os.remove(_printify_todo_path(pid))
+                except OSError:
+                    pass
+                return
+            if n + 1 < PRINTIFY_LATER_TRIES:
+                time.sleep(PRINTIFY_LATER_PAUSE)
+        _printify_alert_once(pid, res2)
     _run_later(later)
+
+
+def _printify_alert_once(pid, detail):
+    path = _printify_todo_path(pid)
+    try:
+        todo = json.load(open(path))
+    except Exception:
+        return
+    if todo.get("alerted"):
+        return
+    todo["alerted"] = True
+    with open(path, "w") as f:
+        json.dump(todo, f)
+    _alert_ops(todo["order"], todo["msg"], detail, placed=True)
+
+
+def _printify_sweep():
+    """Finish any Printify cancel/release that didn't complete (e.g. the server
+    restarted mid-retry). Run from the health check, which the keep-alive pings."""
+    import glob
+    for path in glob.glob(os.path.join(config.PENDING_DIR, "printify-*.todo")):
+        try:
+            todo = json.load(open(path))
+        except Exception:
+            continue
+        if time.time() - todo.get("created", 0) < 60:
+            continue                                          # its own retry loop is still on it
+        fn = printify.cancel if todo["action"] == "cancel" else printify.send_to_production
+        st, res = fn(todo["pid"])
+        if st in (200, 201):
+            os.remove(path)
+            app.logger.info("Printify order %s finished by the sweep", todo["pid"])
+        elif time.time() - todo["created"] > 15 * 60:
+            _printify_alert_once(todo["pid"], res)
 
 
 def _printify_cancel(order, pid, why):
@@ -651,7 +724,7 @@ def _fulfill_others(order, groups):
     """Printful, Gelato and the emailed vendor PO (see _fulfill_swag)."""
     # promo / specialty -> emailed PO to the swag vendor
     if groups["vendor"] and config.VENDOR_EMAIL:
-        rows = "".join("<li>%s (%s%s) &mdash; logo: %s &times;%s</li>" % (
+        rows = "".join("<li>%s (%s%s), logo: %s &times;%s</li>" % (
                        i.get("name",""), i.get("color",""), "/"+i["size"] if i.get("size") else "",
                        branding.label(branding.item_valid_logo(SWAG_BY_ID.get(i.get("id")), i.get("color"), i.get("logo"))), i.get("qty",1))
                        for i in groups["vendor"])
@@ -782,6 +855,43 @@ def documents():
                            trending_json=json.dumps(trending),
                            doc_max=config.DOC_MAX_QTY)
 
+DOC_PAGES = os.path.join(config.ASSET_DIR, "docs")      # page images: gen_doc_pages.py
+
+
+def _doc_pages(cid):
+    """URLs of the document's page images, in order (front first)."""
+    try:
+        with open(os.path.join(DOC_PAGES, "pages.json"), encoding="utf-8") as f:
+            n = json.load(f).get(cid, {}).get("pages", 0)
+    except (OSError, ValueError):
+        n = 0
+    out = []
+    for i in range(1, n + 1):
+        name = "%s_p%d.jpg" % (cid, i)
+        if os.path.exists(os.path.join(DOC_PAGES, name)):
+            out.append("/asset/docs/%s?v=%d" % (name, _file_v(DOC_PAGES, name)))
+    return out
+
+
+def _paper_of(uid):
+    """'cards_pf_lt_pt_250-gsm-coated-silk_cl_4-4_ver' -> '250 gsm coated silk paper, full colour'."""
+    m = re.search(r"(\d+)-gsm-([a-z-]+?)_cl_(\d)-(\d)", uid or "")
+    if not m:
+        return ""
+    return "%s gsm %s paper, full colour" % (m.group(1), m.group(2).replace("-", " "))
+
+
+@app.route("/documents/<cid>")
+@auth.login_required
+def document_page(cid):
+    """One document: every page shown large, then quantity and Add to cart."""
+    d = catalog.by_id(cid)
+    if not d:
+        abort(404)
+    return render_template("document.html", doc=d, pages=_doc_pages(cid),
+                           paper=_paper_of(d.get("gelato_product")), doc_max=config.DOC_MAX_QTY)
+
+
 @app.route("/documents/cart")
 def documents_cart():
     """Documents used to have their own cart; everything shares /cart now."""
@@ -801,7 +911,7 @@ STORE_CATS = [
     ("polos", "Polos", "Apparel", ["Polos"],
      "Golf-style stretch polos with a short placket, a women's fit, and a tough snag-proof work polo.",
      ["mm1014", "cs418", "mm1015"]),
-    ("shirts", "Shirts", "Apparel", ["Shirts"],
+    ("long-sleeve-shirts", "Long Sleeve Shirts", "Apparel", ["Shirts"],
      "Wrinkle-resistant button-downs and lightweight UV shirts for customer visits.", ["s608", "lw960"]),
     ("outerwear", "Outerwear & Layers", "Apparel", ["Outerwear"],
      "Duck cloth workwear, soft shells, stretch quarter-zips and a quilted jacket.", ["j763", "st850", "mm7200"]),
@@ -820,10 +930,18 @@ STORE_CATS = [
      "Stickers, koozies, magnets, pins and more for trade shows.", ["ev1", "ev2", "ev9"]),
 ]
 STORE_CAT_OF = {c: slug for slug, _t, _g, cats, _b, _p in STORE_CATS for c in cats}
+STORE_CAT_RENAMED = {"shirts": "long-sleeve-shirts"}
 
 
 def _published():
     return [s for s in SWAG if s.get("published")]
+
+
+def _cat_tile(slug):
+    """The designed banner for a category (gen_category_tiles.py), cache-busted by
+    its file time so a rebuilt tile shows up without a hard refresh."""
+    p = os.path.join(config.ASSET_DIR, "tiles", "cat_%s.jpg" % slug)
+    return "/asset/tiles/cat_%s.jpg?v=%d" % (slug, int(os.path.getmtime(p))) if os.path.exists(p) else None
 
 
 def _store_cats():
@@ -839,6 +957,7 @@ def _store_cats():
                     "price_from": min(s["price"] for s in items),
                     "covers": [{"img": c["image"], "name": c["name"]} for c in covers[:3]],
                     "embroidered": any(s.get("decoration") == "embroidery" for s in items),
+                    "tile": _cat_tile(slug),
                     "womens": any("women" in s["name"].lower() for s in items)})
     return out
 
@@ -846,7 +965,7 @@ def _store_cats():
 def _card(s):
     """What a category card + its filters need (keeps the page payload small)."""
     keys = ("id", "name", "category", "group", "price", "image", "colors", "color_hex", "color_family",
-            "sizes", "sizes_by_color", "decoration", "img_variants", "logo_default", "price_by_size")
+            "sizes", "sizes_by_color", "decoration", "img_variants", "logo_default", "price_by_size", "gender")
     return {k: s.get(k) for k in keys if s.get(k) is not None}
 
 
@@ -865,6 +984,8 @@ def swag():
 @app.route("/swag/c/<slug>")
 @auth.login_required
 def swag_category(slug):
+    if slug in STORE_CAT_RENAMED:                        # old links keep working
+        return redirect("/swag/c/" + STORE_CAT_RENAMED[slug] + (("?" + request.query_string.decode()) if request.query_string else ""))
     cats = _store_cats()
     published = _published()
     if slug == "all":
@@ -926,7 +1047,7 @@ def asset(name):
 @app.route("/api/card_front.png")
 def card_front_png():
     emp = {k: request.args.get(k, "") for k in ("name", "title", "email", "phone")}
-    png = card_render.front_png_bytes(emp, scale=2)
+    png = card_render.front_png_bytes(emp)
     return Response(png, mimetype="image/png", headers={"Cache-Control": "no-store"})
 
 def _maybe_sweep():
@@ -964,6 +1085,10 @@ def health():
         _maybe_sweep()
     except Exception:
         app.logger.exception("could not start the anniversary sweep")
+    try:
+        _run_later(_printify_sweep)                           # finish any held Printify order
+    except Exception:
+        app.logger.exception("could not start the Printify sweep")
     return jsonify(ok=True, mode=config.GELATO_MODE, base=config.PUBLIC_BASE_URL,
                    auth=config.AUTH_ENABLED)
 

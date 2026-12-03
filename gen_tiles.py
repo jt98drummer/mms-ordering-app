@@ -42,11 +42,11 @@ def paste_center(base, img, cx, cy, angle, scale, shadow=True):
 def tile_cards():
     base = vgrad((W,H), (247,249,251), (223,229,237)).convert("RGBA")
     emp={"name":"John Doe","title":"Account Manager","email":"jdoe@mmsinconline.com","phone":"555-123-4567"}
-    front = rounded(card_render.render_front(emp, scale=2))
+    front = rounded(card_render.render_front(emp, width=card_render.PREVIEW_W))
     back  = rounded(Image.open(os.path.join(ASSETS,"backs","south.png")).convert("RGB"))
     # back behind (upper-right), front in front (lower-left) - both centered in canvas
-    paste_center(base, back,  600, 205, -7, 0.62)
-    paste_center(base, front, 430, 295,  6, 0.44)
+    paste_center(base, back,  600, 205, -7, 320 / back.width)
+    paste_center(base, front, 430, 295,  6, 451 / front.width)
     base.convert("RGB").save(os.path.join(TILES,"cards.jpg"), "JPEG", quality=90)
 
 # ---------- DOCUMENTS TILE ----------
@@ -105,7 +105,12 @@ def tile_swag():
     paste_center(base, cap(200,130), 815, 360, -6, 1.0)
     base.convert("RGB").save(os.path.join(TILES,"swag.jpg"), "JPEG", quality=90)
 
-tile_cards(); tile_docs(); tile_swag()
-print("tiles:", sorted(os.listdir(TILES)))
-for t in ["cards.jpg","documents.jpg","swag.jpg"]:
-    print(t, Image.open(os.path.join(TILES,t)).size)
+if __name__ == "__main__":
+    # python gen_tiles.py cards   -> rebuild only the business-card tile (swag.jpg now comes
+    # from gen_swag_tile.py, so rebuilding everything would bring back the old swag tile)
+    import sys
+    want = sys.argv[1:] or ["cards", "docs", "swag"]
+    for name in want:
+        {"cards": tile_cards, "docs": tile_docs, "swag": tile_swag}[name]()
+    for t in ["cards.jpg","documents.jpg","swag.jpg"]:
+        print(t, Image.open(os.path.join(TILES,t)).size)

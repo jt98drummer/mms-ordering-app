@@ -3,8 +3,8 @@
 <meta name="theme-color" content="#1e2d3b">
 <title>{% block title %}MMS Material Ordering Hub{% endblock %}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/app.js"></script>
+<link rel="stylesheet" href="/static/style.css?v={{ static_v('style.css') }}">
+<script src="/static/app.js?v={{ static_v('app.js') }}"></script>
 </head><body>
 {% set p = request.path %}
 
@@ -13,7 +13,7 @@
   <span class="tag">Your trusted advisor for process measurement &amp; control since 1952</span>
   <div class="right">
     {% if mode != 'live' %}
-      <span class="envpill mode-{{ mode }}" title="{% if mode=='dry' %}Safe test &mdash; nothing is sent to the printer{% else %}Draft orders &mdash; created at the printer but not charged until confirmed{% endif %}">{{ 'Test mode' if mode=='dry' else 'Draft mode' }}</span>
+      <span class="envpill mode-{{ mode }}" title="{% if mode=='dry' %}Test mode. Nothing is sent to the printer.{% else %}Draft mode. Orders are created at the printer but not charged until someone confirms them.{% endif %}">{{ 'Test mode' if mode=='dry' else 'Draft mode' }}</span>
     {% endif %}
     {% if user and user.dev %}<span class="envpill mode-dev" title="Microsoft 365 sign-in is not configured on this server">Dev sign-in</span>{% endif %}
     {% if user and user.can_preview %}
@@ -62,11 +62,12 @@
     {% endif %}
   </div>
 </div></header>
+{% block subnav %}{% endblock %}
 
 {% if anniv and anniv.remaining > 0 %}
 <div class="budget anniv"><div class="card">
-  <div class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M12 8v12M3 12h18M12 8c-1.5-3-5-3.5-5-1.2C7 8 9.5 8 12 8zm0 0c1.5-3 5-3.5 5-1.2C17 8 14.5 8 12 8z"/></svg>Happy work anniversary!</div>
-  <div class="msg">You have <b>${{ '%.2f'|format(anniv.remaining) }}</b> to spend on anything in the swag store &mdash; on MMS, no approval. <b>Use it by {{ anniv.last_day_h }}</b>; it expires after that.</div>
+  <div class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M12 8v12M3 12h18M12 8c-1.5-3-5-3.5-5-1.2C7 8 9.5 8 12 8zm0 0c1.5-3 5-3.5 5-1.2C17 8 14.5 8 12 8z"/></svg>Work anniversary credit</div>
+  <div class="msg">Happy anniversary! You have <b>${{ '%.2f'|format(anniv.remaining) }}</b> to spend in the swag store, no approval needed. Use it by <b>{{ anniv.last_day_h }}</b> or it expires.</div>
   <a class="btn sm" href="/swag">Shop swag</a>
 </div></div>
 {% endif %}
@@ -83,7 +84,7 @@
 <footer class="foot"><div class="inner">
   <div class="fl">
     <img src="/asset/header_logo.png" alt="Miller Mechanical Specialties">
-    <p>Material Ordering Hub for Miller Mechanical Specialties &amp; Signal Process Solutions. Business cards and documents are printed by Gelato; every order shows the real cost before you place it.</p>
+    <p>Material Ordering Hub for Miller Mechanical Specialties &amp; Signal Process Solutions. Order business cards, printed documents and MMS apparel in one place.</p>
   </div>
   <nav class="links" aria-label="Footer">
     <a href="/cards">Business Cards</a><a href="/swag">Swag &amp; Apparel</a>

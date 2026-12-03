@@ -15,5 +15,6 @@ hire_dates*.csv
 
 # Local-dev order data (names/addresses) and card PDFs - never commit
 files/print/
+files/card_proof/
 files/orders/
 files/*.tmp

@@ -152,7 +152,7 @@ h2.h{color:var(--navy);font-size:28px;font-weight:800;margin:8px 0 22px;line-hei
   transition:transform .22s var(--ease),box-shadow .22s var(--ease),border-color .22s}
 .tile:hover{transform:translateY(-4px);box-shadow:var(--sh-3);border-color:var(--line-2)}
 .tile:hover .arrowlink svg{transform:translateX(3px)}
-.tile .cap{aspect-ratio:16/9;overflow:hidden;position:relative;background:var(--navy-50)}
+.tile .cap{aspect-ratio:2/1;overflow:hidden;position:relative;background:var(--navy-50)}
 .tile .cap img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s var(--ease)}
 .tile:hover .cap img{transform:scale(1.03)}
 .tile .cap .rib{position:absolute;top:14px;left:14px;background:rgba(255,255,255,.94);color:var(--navy);font-size:10.5px;font-weight:800;
@@ -211,7 +211,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy);bo
 .pv-toggle button.on{background:#fff;color:var(--navy);box-shadow:var(--sh-1)}
 .cardstage{display:flex;justify-content:center;padding:34px 14px;background:radial-gradient(120% 90% at 50% 30%,#fff 0%,#eef1f4 100%);
   border-radius:var(--r-lg);border:1px solid var(--line)}
-.bizcard{width:460px;max-width:100%;aspect-ratio:513/292;background:#fff;border-radius:10px;box-shadow:0 24px 44px -18px rgba(20,31,41,.45),0 2px 6px rgba(20,31,41,.08);overflow:hidden}
+.bizcard{width:460px;max-width:100%;aspect-ratio:7/4;background:#fff;border-radius:10px;box-shadow:0 24px 44px -18px rgba(20,31,41,.45),0 2px 6px rgba(20,31,41,.08);overflow:hidden}
 .bizcard img{display:block;width:100%;height:100%;object-fit:cover}
 .r{position:absolute}
 .cp-red{left:0;right:0;top:16.6%;height:8.6%;background:var(--red);z-index:1}
@@ -635,3 +635,54 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy);bo
   .rcount{flex-basis:auto}
 }
 @media (prefers-reduced-motion:reduce){.fpanel{transition:none}}
+
+/* Men's / Women's / Unisex: big coloured buttons, the first choice on an apparel category */
+.gbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:6px 0 18px}
+.gbtn{--g:var(--navy);display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 16px;border-radius:14px;
+  border:2px solid var(--g);background:#fff;color:var(--g);font:800 16px/1 'Raleway',system-ui,sans-serif;cursor:pointer;
+  transition:background .15s,color .15s,transform .15s}
+.gbtn:hover{transform:translateY(-1px);background:color-mix(in srgb,var(--g) 10%,#fff)}
+.gbtn .gn{font-size:12px;font-weight:800;border-radius:999px;padding:3px 8px;background:color-mix(in srgb,var(--g) 14%,#fff)}
+.gbtn.on{background:var(--g);color:#fff}
+.gbtn.on .gn{background:rgba(255,255,255,.22)}
+.gbtn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.gbtn.g-all{--g:#41505e}
+.gbtn.g-mens{--g:#1f4f8f}
+.gbtn.g-womens{--g:#a3245e}
+.gbtn.g-unisex{--g:#2f7a6e}
+@media(max-width:600px){.gbar{grid-template-columns:repeat(2,minmax(0,1fr))}.gbtn{font-size:15px;padding:13px 10px}}
+
+/* ---- category filters: coloured brand chips (2026-12-03) ----
+   Every filter is a chip you tap. Each group has its own colour; a picked chip fills with it. */
+.fgroup{--fa:var(--navy);--fa-bg:#eaf0f7}
+.fgroup.g-size{--fa:#1f4f8f;--fa-bg:#e8f0fa}
+.fgroup.g-color{--fa:var(--navy);--fa-bg:#eef1f5}
+.fgroup.g-price{--fa:#8a6a00;--fa-bg:#fdf6d8}
+.fgroup.g-deco{--fa:var(--red);--fa-bg:#fcebee}
+.fgroup h4{display:flex;align-items:center;gap:8px;color:var(--fa)}
+.fgroup h4::before{content:"";width:4px;height:14px;border-radius:2px;background:var(--fa)}
+.fgroup.g-price h4::before{background:var(--gold)}
+.fchips{gap:7px}
+.fchip{min-width:46px;padding:9px 12px;border:1.5px solid transparent;border-radius:10px;background:var(--fa-bg);
+  color:var(--fa);font-size:13.5px;transition:background .15s,border-color .15s,color .15s,transform .15s}
+.fchip:hover{border-color:var(--fa);transform:translateY(-1px)}
+.fchip.on{background:var(--fa);border-color:var(--fa);color:#fff;box-shadow:inset 0 -3px 0 var(--gold)}
+.fchip:disabled{transform:none}
+.fopts{display:grid;gap:6px}
+.fopt{position:relative;display:flex;align-items:center;gap:9px;padding:8px 12px;border:1.5px solid transparent;
+  border-radius:999px;background:var(--fa-bg);color:var(--fa);font-weight:700;font-size:13px;
+  transition:background .15s,border-color .15s,color .15s,transform .15s}
+.fopt:hover{background:var(--fa-bg);border-color:var(--fa);transform:translateY(-1px)}
+.fopt input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.fopt .fl{flex:1;min-width:0}
+.fopt .fn{font-size:11px;font-weight:800;color:inherit;opacity:.75;background:rgba(255,255,255,.7);border-radius:999px;padding:1px 7px}
+.fopt .fsw{width:18px;height:18px;border:2px solid #fff;box-shadow:0 0 0 1px rgba(30,45,59,.25)}
+.fopt:has(input:checked){background:var(--fa);border-color:var(--fa);color:#fff;box-shadow:inset 0 -3px 0 var(--gold)}
+.fopt:has(input:checked) .fn{background:rgba(255,255,255,.22);opacity:1}
+.fopt:has(input:checked) .fsw{box-shadow:0 0 0 2px var(--gold)}
+.fopt:has(input:focus-visible),.fchip:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.fopt.dis{opacity:.4}
+.fopt.dis:hover{border-color:transparent;transform:none}
+.g-color .fopt{background:#fff;border-color:var(--line-2);color:var(--ink-2)}
+.g-color .fopt:hover{border-color:var(--navy)}
+.g-color .fopt .fn{background:var(--navy-50)}

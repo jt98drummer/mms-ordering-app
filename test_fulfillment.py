@@ -440,7 +440,7 @@ page = c.get(link.group(0)).get_data(as_text=True) if link else ""
 check("ONE approve click places the Gelato order", len(PLACED), 1)
 check("...AND the swag order", len(fulfilled), 1)
 check("...and sends ONE combined receipt", len(RECEIPTS), 1)
-check("...that lists both vendor orders", bool(MAILS) and "2 vendor orders" in MAILS[-1]["html"], True)
+check("...that lists both vendor orders", bool(MAILS) and "This checkout made 2 orders" in MAILS[-1]["html"], True)
 check("approver page says Approved", "Approved" in page and "NOT placed" not in page, True)
 check("clicking the same link again does nothing",
       ("Already" in c.get(link.group(0)).get_data(as_text=True), len(PLACED), len(fulfilled)) if link else None,

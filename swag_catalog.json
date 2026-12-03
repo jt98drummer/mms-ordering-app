@@ -60,11 +60,12 @@
       "2XL": 52.95
     },
     "ship_first": 4.75,
-    "ship_addl": 2.2
+    "ship_addl": 2.2,
+    "gender": "unisex"
   },
   {
     "id": "ap10",
-    "name": "MMS Structured Cap",
+    "name": "Richardson Snapback Trucker Cap",
     "group": "Apparel",
     "category": "Headwear",
     "icon": "cap",
@@ -98,18 +99,29 @@
     },
     "image": "/asset/products/ap10.png",
     "published": true,
-    "desc": "Richardson 112 trucker cap — structured front panel, breathable mesh back, adjustable snapback. MMS embroidered on the front. One size fits most.",
+    "desc": "Complete your outfit with an embroidered trucker cap—combine it with a sports tee, slacks, and comfy shoes. It has a classic structured fit, adjustable plastic snapback, and a curved visor that matches its underbill.",
     "color_hex": {
       "Black": "#000000",
       "Heather Grey": "#afafb3"
     },
     "price_by_size": {},
     "ship_first": 4.49,
-    "ship_addl": 2.0
+    "ship_addl": 2.0,
+    "gender": "unisex",
+    "specs": [
+      "60% cotton, 40% polyester",
+      "100% polyester mesh back",
+      "Structured, 6-panel, mid-profile cap",
+      "Pre-curved contrast stitched visor",
+      "Underbill matches visor color",
+      "Adjustable plastic snapback",
+      "Blank product sourced from China"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ap11",
-    "name": "MMS Knit Beanie",
+    "name": "Richardson Waffle Beanie",
     "group": "Apparel",
     "category": "Headwear",
     "icon": "cap",
@@ -147,7 +159,7 @@
     },
     "image": "/asset/products/ap11.png",
     "published": true,
-    "desc": "Cuffed knit beanie in a warm ribbed knit for cold job sites. MMS embroidered on the cuff. One size fits most.",
+    "desc": "Made with a unique honeycomb-like weave, this waffle beanie will help you stay warm on all your outdoor adventures. Thanks to an adjustable cuff and flexible material, it’ll fit snugly on your head while hiking, camping, or more!",
     "color_hex": {
       "Navy": "#000219",
       "Black": "#020201",
@@ -156,7 +168,17 @@
     },
     "price_by_size": {},
     "ship_first": 4.49,
-    "ship_addl": 2.0
+    "ship_addl": 2.0,
+    "gender": "unisex",
+    "specs": [
+      "100% acrylic",
+      "11.5″ (29 cm) waffle knit",
+      "Double layer knit",
+      "Adjustable cuff",
+      "4 top-seam knit",
+      "Blank product sourced from the Republic of Korea"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ap2",
@@ -224,11 +246,12 @@
       "3XL": 24.35
     },
     "ship_first": 4.75,
-    "ship_addl": 2.2
+    "ship_addl": 2.2,
+    "gender": "unisex"
   },
   {
     "id": "ap3",
-    "name": "MMS Logo T-Shirt",
+    "name": "Bella + Canvas Unisex Staple T-Shirt",
     "group": "Apparel",
     "category": "T-Shirts",
     "icon": "shirt",
@@ -274,7 +297,7 @@
     },
     "image": "/asset/products/ap3.png",
     "published": true,
-    "desc": "Bella+Canvas 3001 unisex tee — soft ringspun cotton built for everyday comfort. MMS printed on the front.",
+    "desc": "This t-shirt is everything you've dreamed of and more. It feels soft and lightweight, with the right amount of stretch. It's comfortable and flattering for all.\n\nDisclaimer: The fabric is slightly sheer and may appear see-through, especially in lighter colors or under certain lighting conditions.",
     "color_hex": {
       "Navy": "#212642",
       "Black": "#0c0c0c",
@@ -291,7 +314,17 @@
       "3XL": 15.69
     },
     "ship_first": 4.75,
-    "ship_addl": 2.2
+    "ship_addl": 2.2,
+    "gender": "unisex",
+    "specs": [
+      "100% combed and ring-spun cotton (Heather colors contain polyester)",
+      "Fabric weight: 4.2 oz./yd.² (142 g/m²)",
+      "Pre-shrunk fabric",
+      "Side-seamed construction",
+      "Shoulder-to-shoulder taping",
+      "Blank product sourced from Nicaragua, Mexico, Honduras, or the US"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ap4",
@@ -316,7 +349,8 @@
     "decoration": "print",
     "fulfillment": "vendor",
     "image": "/asset/products/ap4.png",
-    "published": false
+    "published": false,
+    "gender": "unisex"
   },
   {
     "id": "ap5",
@@ -341,7 +375,8 @@
     "decoration": "embroidery",
     "fulfillment": "vendor",
     "image": "/asset/products/ap5.png",
-    "published": false
+    "published": false,
+    "gender": "unisex"
   },
   {
     "id": "ap6",
@@ -366,7 +401,8 @@
     "decoration": "embroidery",
     "fulfillment": "vendor",
     "image": "/asset/products/ap6.png",
-    "published": false
+    "published": false,
+    "gender": "unisex"
   },
   {
     "id": "ap7",
@@ -391,7 +427,8 @@
     "decoration": "embroidery",
     "fulfillment": "vendor",
     "image": "/asset/products/ap7.png",
-    "published": false
+    "published": false,
+    "gender": "unisex"
   },
   {
     "id": "ap8",
@@ -455,7 +492,8 @@
       "3XL": 26.19
     },
     "ship_first": 8.49,
-    "ship_addl": 2.5
+    "ship_addl": 2.5,
+    "gender": "unisex"
   },
   {
     "id": "ap9",
@@ -519,11 +557,12 @@
       "3XL": 22.79
     },
     "ship_first": 8.49,
-    "ship_addl": 2.5
+    "ship_addl": 2.5,
+    "gender": "unisex"
   },
   {
     "id": "ev1",
-    "name": "MMS Logo Stickers (3\")",
+    "name": "Die-Cut Stickers",
     "group": "Swag",
     "category": "Giveaways",
     "icon": "tag",
@@ -558,11 +597,20 @@
     "price_by_size": {},
     "ship_first": 4.99,
     "ship_addl": 0.07,
-    "image": "/asset/products/ev1.png"
+    "image": "/asset/products/ev1.png",
+    "desc": "These die-cut stickers are made to stick — and stay. Crafted from premium vinyl with a matte finish, they resist scratches, water, and sunlight, making them perfect for decorating laptops, bottles, or outdoor gear. Easy to peel and apply, they’ll add a touch of personality to any surface.",
+    "specs": [
+      "Vinyl with matte finish",
+      "Sizes: 2″ × 2″ (5.1 × 5.1 cm), 3″ × 3″ (7.6 × 7.6 cm), 4″ × 4″ (10.2 × 10.2 cm), 5″ × 5″ (12.7 × 12.7 cm), 6″ × 6″ (15.2 × 15.2 cm)",
+      "Water and weather resistant, rated to last over 5 years",
+      "Easy-peel backing",
+      "Blank product sourced from the US"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev2",
-    "name": "MMS Can Koozie",
+    "name": "Can Cooler",
     "group": "Swag",
     "category": "Giveaways",
     "icon": "cup",
@@ -601,11 +649,22 @@
     "image": "/asset/products/ev2.png",
     "color_hex": {
       "White": "#ffffff"
-    }
+    },
+    "desc": "Add a personal touch to your sipping sessions! This dual-side can cooler comes in two sizes to fit your regular and slim cans. Crafted from high-grade synthetic rubber, it keeps your drinks cool and your hands warm.\n\nThis product is made on demand. No minimums.",
+    "specs": [
+      "Made from neoprene",
+      "Waterproof",
+      "Dual-size customization",
+      "Ribbed seams",
+      "Regular 5″ × 4″ (12 × 10 cm), or slim 6.5″ × 3.2″ (17 × 8 cm)",
+      "Spot clean as needed",
+      "Blank product sourced from China and printed in the US"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev3",
-    "name": "MMS Die-Cut Magnet (4\")",
+    "name": "Die-Cut Magnets",
     "group": "Swag",
     "category": "Giveaways",
     "icon": "tag",
@@ -643,11 +702,18 @@
     "image": "/asset/products/ev3.png",
     "color_hex": {
       "White": "#ffffff"
-    }
+    },
+    "desc": "Showcase adventures and inspiration, or simply keep your space organized with our premium magnets. They feature a modern matte finish on top and a strong magnetic material on the back, so they’ll hold up well and look great for years to come. These magnets are a practical and stylish solution for holding up photos, notes, or other small items.",
+    "specs": [
+      "Made from 0.5 mm flexible vinyl",
+      "Premium matte finish",
+      "Magnetic black backing"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev4",
-    "name": "MMS Insulated Tumbler 20oz",
+    "name": "Insulated Tumbler with a Straw",
     "group": "Swag",
     "category": "Drinkware",
     "icon": "cup",
@@ -692,11 +758,22 @@
       "Navy": "#213c51",
       "Black": "#000000",
       "White": "#ffffff"
-    }
+    },
+    "desc": "Upgrade your drinkware game and add a splash of color to your day with this insulated tumbler. Cheers to style and functionality in every sip!\n\nDisclaimer:",
+    "specs": [
+      "High-grade stainless steel tumbler",
+      "20 oz. (600 ml)",
+      "Tumbler size: 4″ × 7.2″ (10.1 cm × 18.2 cm)",
+      "Includes straw and lid",
+      "Blank product sourced from China and printed in the US",
+      "Not dishwasher or microwave safe. Hand-wash only.",
+      "Not leak-proof. To prevent potential leaks, we recommend keeping the tumbler upright at all times."
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev5",
-    "name": "MMS Stainless Tumbler 20oz",
+    "name": "Stainless Steel Tumbler",
     "group": "Swag",
     "category": "Drinkware",
     "icon": "cup",
@@ -738,11 +815,20 @@
     "color_hex": {
       "Black": "#121214",
       "White": "#ffffff"
-    }
+    },
+    "desc": "Enjoy hot or cold drinks on the go with this stylish stainless steel tumbler! This reusable tumbler with a metal straw is a perfect combo for hot or cold drinks at any time of the day.\n\nDisclaimer: Not dishwasher or microwave safe. Hand-wash only.",
+    "specs": [
+      "High-grade stainless steel tumbler",
+      "20 oz (600 ml)",
+      "Tumbler size: 3.11″ × 8.42″ (7.9 cm × 21.4 cm)",
+      "Straw and lid included with the tumbler",
+      "A cylindrical shape (top to bottom)"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev6",
-    "name": "MMS Water Bottle 17oz",
+    "name": "Stainless Steel Water Bottle",
     "group": "Swag",
     "category": "Drinkware",
     "icon": "cup",
@@ -784,11 +870,27 @@
     "color_hex": {
       "Black": "#020202",
       "White": "#ffffff"
-    }
+    },
+    "desc": "This 17-ounce, double-walled stainless steel water bottle is perfect for your daily outings. It will keep your drink of choice hot or cold for hours. It also features an odor- and leak-proof cap. Throw it in your car's cup holder on your way to work, take it with you on hikes, or toss it in your bag for any time you get thirsty.\n\nDisclaimer: Keeping water in the bottle for over 24 hours is unhygienic and can result in an unpleasant smell.",
+    "specs": [
+      "High-grade stainless steel",
+      "17 oz (500 ml)",
+      "Dimensions: 10.5″ × 2.85″ (27 × 7 cm)",
+      "Vacuum flask",
+      "Double-wall construction",
+      "Bowling pin shape",
+      "Glossy finish",
+      "Odorless and leak-proof cap",
+      "Insulated for hot and cold liquids (keeps the liquid hot or cold for 6 h)",
+      "Patented ORCA coating for vibrant colors",
+      "Hand-wash only",
+      "Blank product sourced from China"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev7",
-    "name": "MMS Hardcover Journal",
+    "name": "JournalBook Hardcover Bound Notebook",
     "group": "Swag",
     "category": "Office",
     "icon": "notebook",
@@ -832,11 +934,21 @@
       "Navy": "#1e2c4a",
       "Black": "#161616",
       "Red": "#f40023"
-    }
+    },
+    "desc": "Whether crafting a masterpiece or brainstorming the next big idea, this notebook will inspire your inner wordsmith. The product features 80 lined, cream-colored pages, a built-in elastic closure, and a matching ribbon page marker. Plus, the expandable inner pocket is perfect for storing loose notes and business cards, so you’ll never lose track of important information.",
+    "specs": [
+      "Cover material: UltraHyde hardcover paper",
+      "Size: 5.5\" × 8.5\" (13.97 cm × 21.59 cm)",
+      "Weight: 10.9 oz (309 g)",
+      "80 pages of lined, cream-colored paper",
+      "Matching elastic closure and ribbon marker",
+      "Expandable inner pocket"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev8",
-    "name": "MMS Mouse Pad",
+    "name": "Mouse Pad",
     "group": "Swag",
     "category": "Office",
     "icon": "notebook",
@@ -874,7 +986,17 @@
     "image": "/asset/products/ev8.png",
     "color_hex": {
       "White": "#ffffff"
-    }
+    },
+    "desc": "Every mouse needs a good mouse pad! Our mouse pad offers supreme grip and effortless mouse movement, and it does so with style.\n\nAttention: Avoid placing the pad under direct sunlight to prevent fading.",
+    "specs": [
+      "Soft polyester surface",
+      "Natural rubber base",
+      "Rounded edges",
+      "2.8 oz (79.4 g)",
+      "Size: 8.7″ × 7.1″ × 0.12″ (220 × 180 × 3 mm)",
+      "Blank product sourced from China"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev9",
@@ -891,7 +1013,7 @@
     "price": 10.61,
     "decoration": "print",
     "fulfillment": "printful",
-    "published": true,
+    "published": false,
     "printful": {
       "decoration": "print",
       "product_id": 1423,
@@ -913,7 +1035,11 @@
     "price_by_size": {},
     "ship_first": 5.49,
     "ship_addl": 2.5,
-    "image": "/asset/products/ev9.png"
+    "image": "/asset/products/ev9.png",
+    "desc": "",
+    "specs": [],
+    "desc_source": "printful",
+    "unpublished_reason": "Printful removed product 1423 from its catalog (found 2026-12-03)"
   },
   {
     "id": "sw1",
@@ -1173,7 +1299,7 @@
   },
   {
     "id": "ev10",
-    "name": "MMS Embroidered Patch (3\")",
+    "name": "Embroidered Patches",
     "group": "Swag",
     "category": "Giveaways",
     "icon": "tag",
@@ -1215,11 +1341,19 @@
     },
     "image": "/asset/products/ev10.png",
     "ship_first": 4.29,
-    "ship_addl": 0.05
+    "ship_addl": 0.05,
+    "desc": "Spice up your outfit by adding an eye-catching embroidered patch. Thanks to its durable twill fabric, the patch is resilient to heat. Order it today and get ready to start embellishing!",
+    "specs": [
+      "26% cotton, 74% polyester",
+      "3″ (7.6 cm) in diameter",
+      "Attachment options: iron-on, sew-on, or safety pin",
+      "Blank product sourced from China"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev11",
-    "name": "MMS Pin Buttons (set of 5)",
+    "name": "Set of Pin Buttons",
     "group": "Swag",
     "category": "Giveaways",
     "icon": "tag",
@@ -1257,11 +1391,20 @@
     },
     "image": "/asset/products/ev11.png",
     "ship_first": 4.5,
-    "ship_addl": 0.99
+    "ship_addl": 0.99,
+    "desc": "Express yourself in a meaningful way with top-quality pin buttons. They’re lightweight, sturdy, and easy to put on. With a scratch and UV-resistant coating and a glossy finish, these pin buttons are made to last. Show off the things you care about and add a pop of personality to your clothing or accessories with vibrant pin buttons.",
+    "specs": [
+      "They come in a set of 5",
+      "Made of tinplate",
+      "Scratch and UV-resistant mylar coating",
+      "Glossy finish",
+      "Easy to put on"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev12",
-    "name": "MMS Cork-Back Coaster",
+    "name": "Cork-Back Coaster",
     "group": "Swag",
     "category": "Giveaways",
     "icon": "tag",
@@ -1296,11 +1439,22 @@
     "price_by_size": {},
     "image": "/asset/products/ev12.png",
     "ship_first": 3.99,
-    "ship_addl": 0.75
+    "ship_addl": 0.75,
+    "desc": "This cork-back coaster is a perfect match for your favorite mug! Create a homey feel while protecting your coffee table or nightstand from mug stains and moisture. The coaster is waterproof and heat-resistant, designed to last a long time. Buy it for yourself or as a lovely gift for your friends and family.\n\nThe displayed price is for a single item.",
+    "specs": [
+      "Hardboard MDF 0.12″ (3 mm)",
+      "Cork 0.04″ (1 mm)",
+      "High-gloss coating on top",
+      "Size: 3.74″ × 3.74″ × 0.16″ (95 × 95 × 4 mm)",
+      "Rounded corners",
+      "Water-repellent, heat-resistant, and non-slip",
+      "Easy to clean"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev13",
-    "name": "MMS Luggage Tag",
+    "name": "Luggage Tag",
     "group": "Swag",
     "category": "Giveaways",
     "icon": "tag",
@@ -1335,11 +1489,19 @@
     "price_by_size": {},
     "image": "/asset/products/ev13.png",
     "ship_first": 5.99,
-    "ship_addl": 0.99
+    "ship_addl": 0.99,
+    "desc": "Keep your luggage stylish and secure with these lightweight 100% acrylic tags. Featuring a rear business card slot and a durable, adjustable leather strap, they make travel organized and personal.\n\nCare instructions: Wipe with a damp cloth, air dry or use a soft, non-abrasive cloth.",
+    "specs": [
+      "100% acrylic",
+      "Comes with an adjustable leather strap",
+      "Rear opening with business card for personal information",
+      "Blank product sourced from USA"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev14",
-    "name": "MMS Car Magnet (10\"×3\")",
+    "name": "Car Magnets",
     "group": "Swag",
     "category": "Giveaways",
     "icon": "tag",
@@ -1377,11 +1539,20 @@
     },
     "image": "/asset/products/ev14.png",
     "ship_first": 4.5,
-    "ship_addl": 0.99
+    "ship_addl": 0.99,
+    "desc": "Add your vibe to your ride with these sleek magnets. These car magnets stick strong and stay sharp—rain or shine. With a matte finish, they’re made to last and swap around as often as your mood changes.",
+    "specs": [
+      "100% vinyl",
+      "Matte finish",
+      "Black magnetic backing",
+      "Weather-resistant",
+      "Blank product sourced from the US"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev15",
-    "name": "MMS Pint Glass (16oz)",
+    "name": "Shaker Pint Glass (16 oz)",
     "group": "Swag",
     "category": "Drinkware",
     "icon": "cup",
@@ -1416,7 +1587,17 @@
     "price_by_size": {},
     "image": "/asset/products/ev15.png",
     "ship_first": 10.49,
-    "ship_addl": 4.5
+    "ship_addl": 4.5,
+    "desc": "Enjoy your refreshing drinks in this shaker pint glass! It can hold up to 16 oz and will be a durable, high-quality addition to your glassware collection. What’s more, you can even use it as a mixing glass for cocktail evenings.\n\nDisclaimer: This is a handmade product from natural materials, so the glass may have some tiny imperfections, such as bubbles and dots.",
+    "specs": [
+      "Glass material",
+      "Volume: 16 oz (473 ml)",
+      "Not dishwasher or microwave safe",
+      "Simple yet durable design",
+      "Can be used as a mixing glass",
+      "Product sourced from China"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ap12",
@@ -1478,7 +1659,8 @@
     },
     "image": "/asset/products/ap12.png",
     "ship_first": 4.75,
-    "ship_addl": 2.2
+    "ship_addl": 2.2,
+    "gender": "womens"
   },
   {
     "id": "ap13",
@@ -1539,7 +1721,8 @@
     },
     "image": "/asset/products/ap13.png",
     "ship_first": 4.75,
-    "ship_addl": 2.2
+    "ship_addl": 2.2,
+    "gender": "unisex"
   },
   {
     "id": "ap14",
@@ -1598,7 +1781,8 @@
     },
     "image": "/asset/products/ap14.png",
     "ship_first": 8.49,
-    "ship_addl": 2.5
+    "ship_addl": 2.5,
+    "gender": "unisex"
   },
   {
     "id": "ap15",
@@ -1659,11 +1843,12 @@
     },
     "image": "/asset/products/ap15.png",
     "ship_first": 4.75,
-    "ship_addl": 2.2
+    "ship_addl": 2.2,
+    "gender": "unisex"
   },
   {
     "id": "ap16",
-    "name": "MMS Women's Tee",
+    "name": "Bella + Canvas Women's Relaxed T-Shirt",
     "group": "Apparel",
     "category": "T-Shirts",
     "icon": "shirt",
@@ -1720,7 +1905,22 @@
     },
     "image": "/asset/products/ap16.png",
     "ship_first": 4.75,
-    "ship_addl": 2.2
+    "ship_addl": 2.2,
+    "gender": "womens",
+    "desc": "This just might be the softest and most comfortable women's t-shirt you'll ever own. Combine the relaxed fit and smooth fabric of this tee with jeans to create an effortless every-day outfit, or dress it up with a jacket and dress pants for a business casual look.",
+    "specs": [
+      "100% combed and ring-spun cotton",
+      "Heather Prism Lilac & Heather Prism Natural are 99% combed and ring-spun cotton, 1% polyester",
+      "Athletic Heather is 90% combed and ring-spun cotton, 10% polyester",
+      "Other Heather colors are 52% combed and ring-spun cotton, 48% polyester",
+      "Fabric weight: 4.2 oz/y² (142 g/m²)",
+      "Relaxed fit",
+      "Pre-shrunk fabric",
+      "Side-seamed construction",
+      "Crew neck",
+      "Blank product sourced from Nicaragua, Honduras, or the US"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ap17",
@@ -1779,7 +1979,8 @@
       "Black": "#070707",
       "Navy": "#1e303f",
       "Graphite": "#8b8e8f"
-    }
+    },
+    "gender": "unisex"
   },
   {
     "id": "ap18",
@@ -1843,7 +2044,8 @@
       "Classic Navy": "#122427",
       "Graphite": "#4d4b3f",
       "Red": "#c81e12"
-    }
+    },
+    "gender": "unisex"
   },
   {
     "id": "ap19",
@@ -1897,7 +2099,8 @@
     "color_hex": {
       "Black": "#090909",
       "White": "#ffffff"
-    }
+    },
+    "gender": "unisex"
   },
   {
     "id": "ap20",
@@ -1959,11 +2162,12 @@
       "Black Melange": "#5e5e5c",
       "Collegiate Navy Melange": "#a5a8b5",
       "Grey One Heather": "#fcf9ed"
-    }
+    },
+    "gender": "unisex"
   },
   {
     "id": "ap21",
-    "name": "MMS Chino Cap",
+    "name": "Under Armour Dad Hat",
     "group": "Apparel",
     "category": "Headwear",
     "icon": "cap",
@@ -2002,7 +2206,7 @@
       "thread_option": "thread_colors_front_large"
     },
     "image": "/asset/products/ap21.png",
-    "desc": "Under Armour adjustable chino cap with a soft, unstructured front. MMS embroidered large on the front panel.",
+    "desc": "Elevate your performance and style with this classic dad hat from Under Armour®, designed for comfort and durability. The built-in HeatGear® sweatband wicks away moisture, making this hat ideal for hot summers and dynamic workouts.",
     "price": 24.99,
     "price_by_size": {},
     "ship_first": 4.49,
@@ -2013,11 +2217,21 @@
       "Navy": "#1d2545",
       "Red": "#ff001e",
       "White": "#ffffff"
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "65% polyester, 35% cotton",
+      "Embroidered Under Armour® label on the left side",
+      "Unstructured, 6-panel, low-profile",
+      "Curved visor",
+      "Adjustable cloth strap closure",
+      "Blank product sourced from Vietnam"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ap22",
-    "name": "MMS Adidas Cap",
+    "name": "Adidas Fundamental Alliance Cap",
     "group": "Apparel",
     "category": "Headwear",
     "icon": "cap",
@@ -2051,7 +2265,7 @@
       }
     },
     "image": "/asset/products/ap22.png",
-    "desc": "Adidas Fundamental Alliance cap with a contrast white underbill. MMS printed on the front panel.",
+    "desc": "Versatile, sporty, and built for comfort—this lightweight adidas baseball cap is made from 100% polyester and features advanced CLIMACOOL technology to help keep the wearer cool and dry all day long.",
     "price": 34.27,
     "price_by_size": {},
     "ship_first": 4.49,
@@ -2060,11 +2274,23 @@
       "Black / White": "#151515",
       "Team Navy Blue / White": "#1e2a44",
       "Team Dark Grey / White": "#484a4e"
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "Made from 100% polyester",
+      "Lightweight and durable material",
+      "CLIMACOOL technology for cooling and moisture management",
+      "Medium structured, 6-panel, mid-profile design",
+      "Adjustable strapback closure",
+      "Flat 3-Bar embroidery detail on the back right side",
+      "Great for sports, outdoor wear, and casual everyday styling",
+      "Blank product sourced from US"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev16",
-    "name": "MMS Hustle Backpack",
+    "name": "Under Armour Backpack",
     "group": "Swag",
     "category": "Bags",
     "icon": "bag",
@@ -2099,7 +2325,7 @@
       "thread_option": "thread_colors_apparel"
     },
     "image": "/asset/products/ev16.png",
-    "desc": "Under Armour Hustle 6.0 backpack with a padded laptop sleeve and water-repellent finish — the best trade-show giveaway in the store. MMS embroidered on the front.",
+    "desc": "Your go-to backpack for work, workouts, and everything in between. Water-resistant with a soft-lined laptop sleeve, expandable storage, and a balanced strap system for all-day comfort.",
     "price": 61.15,
     "price_by_size": {},
     "ship_first": 10.49,
@@ -2108,11 +2334,23 @@
       "Black": "#1a1a1a",
       "Castlerock": "#898a84",
       "Midnight Navy": "#24263a"
-    }
+    },
+    "specs": [
+      "93% polyester, 7% nylon",
+      "Highly water-resistant and stain-resistant UA Storm fabric",
+      "Dimensions: H 20.1″ (51.1 cm), W 12.6″ (32 cm), D 6.6″ (16.8 cm)",
+      "Capacity: 7.24 gal. (27.4 l)",
+      "LEVELED™ strap system for an even weight distribution",
+      "Soft-lined laptop pocket that fits a 16″ laptop",
+      "Side water bottle pocket that fits a 32 oz. bottle",
+      "Secure zip front pockets",
+      "Blank product sourced from Cambodia"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev17",
-    "name": "MMS CamelBak Bottle 25oz",
+    "name": "CamelBak Flip Straw Water Bottle",
     "group": "Swag",
     "category": "Drinkware",
     "icon": "cup",
@@ -2147,7 +2385,7 @@
       "print_fill": 0.9
     },
     "image": "/asset/products/ev17.png",
-    "desc": "CamelBak Thrive flip-straw bottle — a name people actually keep. MMS printed on the body.",
+    "desc": "Stay hydrated in style with this flip straw water bottle, made from 50% recycled plastic. Resistant to stains, shattering, and odors, it keeps your drinks fresh, while the leak-proof cover and bite valve prevent spills. This extra-large bottle is ideal for extended gym, work, or study sessions!",
     "price": 26.83,
     "price_by_size": {},
     "ship_first": 8.99,
@@ -2155,11 +2393,21 @@
     "color_hex": {
       "Charcoal": "#7d7d7d",
       "Oxford Blue": "#3282c9"
-    }
+    },
+    "specs": [
+      "BPA-free Tritan® Renew 50% recycled material",
+      "25 oz. (739 ml)",
+      "Dimensions: 10″ × 3″ (25.4 × 7.62 cm)",
+      "Stain, shatter, and odor-resistant",
+      "Leak-proof mouthpiece cover and spill-proof bite valve",
+      "Pivoting carry handle",
+      "Blank product sourced from China"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "ev18",
-    "name": "MMS Insulated Bottle 22oz",
+    "name": "Copper Vacuum Insulated Bottle (22oz)",
     "group": "Swag",
     "category": "Drinkware",
     "icon": "cup",
@@ -2200,7 +2448,7 @@
       "print_fill": 0.9
     },
     "image": "/asset/products/ev18.png",
-    "desc": "Vacuum-insulated copper-lined stainless bottle — holds cold all day on a jobsite. MMS printed on the body. Five colours.",
+    "desc": "Stay refreshed on the go with our copper vacuum-insulated bottle, designed to keep your drinks at the perfect temperature while preventing condensation. Its durable stainless steel construction with a powder-coat finish is scratch and fade-resistant, while the spill-proof design and wide opening make it practical for everyday use. Lightweight and easy to carry, this bottle is perfect for work, travel, or outdoor activities - design your own or start selling it today!\n\nThis product is made on demand. No minimums.",
     "price": 25.62,
     "price_by_size": {},
     "ship_first": 10.49,
@@ -2211,11 +2459,23 @@
       "Grey": "#5d5d5d",
       "White": "#FFFFFF",
       "Red": "#d61a13"
-    }
+    },
+    "specs": [
+      "Stainless steel with copper insulation",
+      "22 oz. (650 ml)",
+      "Dimensions: 10.60″ × 2.90″ (26.92 × 7.37 cm)",
+      "Weight: 363 g",
+      "Spill-proof design",
+      "Scratch and fade-resistant",
+      "Powder-coat finish",
+      "BPA-free",
+      "Blank product sourced from China"
+    ],
+    "desc_source": "printful"
   },
   {
     "id": "mm1014",
-    "name": "MMS Stretch Golf Polo",
+    "name": "Mercer+Mettle Men's Stretch Jersey Polo",
     "group": "Apparel",
     "category": "Polos",
     "icon": "shirt",
@@ -2254,7 +2514,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/mm1014.jpg",
     "published": true,
-    "desc": "Mercer+Mettle stretch jersey polo cut like a golf shirt: a short three-button placket and sleeves that end above the elbow. Wrinkle-resistant. MMS embroidered on the left chest.",
+    "desc": "For a more style-forward polo, a soft jersey blend for a subtle drape and a smooth hand. Moisture-wicking and self-turned cuffs and hems lend cool vibes, all around.",
     "color_hex": {
       "Night Navy": "#2c323f",
       "Anchor Grey": "#454648",
@@ -2403,11 +2663,22 @@
         "Terracotta|XS": 122425,
         "Townsend Green|XS": 122426
       }
-    }
+    },
+    "gender": "mens",
+    "specs": [
+      "92% polyester, 8% spandex jersey. White: 94% polyester, 6% spandex jersey",
+      "Light fabric (5.5 oz/yd² (186 g/m²)). White: Medium fabric (6.1 oz/yd² (206.8 g/m²))",
+      "Moisture-wicking fabric",
+      "Self-fabric collar with band",
+      "3-button placket",
+      "Self-turned cuffs and hem",
+      "Notched vents at hem"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "mm1020",
-    "name": "MMS Heathered Stretch Polo",
+    "name": "Mercer+Mettle Men's Recharge Jersey Polo",
     "group": "Apparel",
     "category": "Polos",
     "icon": "shirt",
@@ -2443,7 +2714,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/mm1020.jpg",
     "published": true,
-    "desc": "Mercer+Mettle Recharge jersey polo in soft heathered colours, with stretch and a modern fit. MMS embroidered on the left chest.",
+    "desc": "Trust this fashion-forward polo to recharge and refresh your wardrobe while being kinder to the planet. Designed with recycled polyester, a subtle jacquard texture elevates this performance-driven style, which effortlessly wicks, fights odors, and resists snags.",
     "color_hex": {
       "Insignia Blue Heather": "#1b323e",
       "Anchor Grey Heather": "#454648",
@@ -2554,11 +2825,23 @@
         "Insignia Blue Heather|XS": 122354,
         "Sienna Heather|XS": 122355
       }
-    }
+    },
+    "gender": "mens",
+    "specs": [
+      "50% recycled polyester / 50% polyester drop needle jersey",
+      "Light fabric (4.4 oz/yd² (150 g/m²))",
+      "Moisture-wicking and odor-fighting",
+      "Snag-resistant",
+      "Self-fabric collar with collar stand",
+      "2-button placket with bar tack details",
+      "Smoke satin-finished, rimmed buttons; Black satin-finished, rimmed buttons (Deep Black)",
+      "Self-turned cuffs and hem"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "cs418",
-    "name": "MMS Snag-Proof Work Polo",
+    "name": "CornerStone Men's Select Lightweight Snag-Proof Polo",
     "group": "Apparel",
     "category": "Polos",
     "icon": "shirt",
@@ -2600,7 +2883,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/cs418.jpg",
     "published": true,
-    "desc": "CornerStone lightweight snag-proof polo: tough enough for the job site, wrinkle-resistant, and comes in the widest colour range. MMS embroidered on the left chest.",
+    "desc": "A heavy-duty workhorse at a lighter weight. Moisture-wicking and odor-fighting, this Snag-Proof Polo also stands up to 50 industrial washes.",
     "color_hex": {
       "Dark Navy": "#232228",
       "Black": "#111111",
@@ -2827,11 +3110,20 @@
         "Tan|XS": 122586,
         "White|XS": 122587
       }
-    }
+    },
+    "gender": "mens",
+    "specs": [
+      "100% snag-proof polyester",
+      "Light fabric (4.4 oz/yd² (150 g/m²))",
+      "Flat knit collar",
+      "3-button placket with dyed to match buttons",
+      "Open hem sleeves"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "mm1015",
-    "name": "MMS Women's Stretch Polo",
+    "name": "Mercer+Mettle Women's Stretch Jersey Polo",
     "group": "Apparel",
     "category": "Polos",
     "icon": "shirt",
@@ -2869,7 +3161,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/mm1015.jpg",
     "published": true,
-    "desc": "Mercer+Mettle women's stretch jersey polo with an open, modern collar. MMS printed on the left chest.",
+    "desc": "Upgrade your wardrobe with a style-forward polo that redefines casual elegance. Crafted from a soft jersey blend, this polo drapes subtly on the body, providing a smooth, luxurious feel that's perfect for any occasion. Its modern design replaces the traditional pique knit with a refined texture, elevating your everyday look.\n\nThis polo is more than just stylish—it's functional too. It features moisture-wicking properties to keep you cool and comfortable, while the self-turned cuffs and hems add a touch of laid-back sophistication. The self-collar V-neck and drop shoulders offer a contemporary silhouette, complemented by a straight body and side vents for added ease and movement.\n\nAvailable in a lightweight 5-ounce poly/spandex jersey and a slightly heavier 6.2-ounce poly/spandex blend for the white variant, this polo seamlessly blends comfort and style. Perfect for casual outings or elevating your work-from-home attire, it's a versatile addition to your wardrobe.",
     "color_hex": {
       "Night Navy": "#2c323f",
       "Anchor Grey": "#474d49",
@@ -2939,11 +3231,24 @@
       "Sage": "red_black",
       "Terracotta": "red_black",
       "White": "red_black"
-    }
+    },
+    "gender": "womens",
+    "specs": [
+      "Soft jersey blend",
+      "Moisture-wicking",
+      "Self-collar V-neck",
+      "Drop shoulders",
+      "Straight body",
+      "Self-turned cuffs and hem",
+      "Side vents",
+      "5-ounce, 92/8 poly/spandex jersey",
+      "6.2-ounce, 94/6 poly/spandex jersey (White)"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "s608",
-    "name": "MMS Easy Care Button-Down",
+    "name": "Port Authority Unisex Long Sleeve Shirt",
     "group": "Apparel",
     "category": "Shirts",
     "icon": "shirt",
@@ -2989,7 +3294,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/s608.jpg",
     "published": true,
-    "desc": "Port Authority long sleeve Easy Care shirt: wrinkle-resistant, with a front chest pocket. Sizes to 6XL. MMS embroidered above the pocket.",
+    "desc": "This comfortable wash-and-wear shirt is indispensable for the workday. Wrinkle resistance sets it apart from the competition so that you can be, too.",
     "color_hex": {
       "Navy/Light Stone": "#172b43",
       "Black/Light Stone": "#282828",
@@ -3248,11 +3553,22 @@
         "Steel Grey/Light Stone|XS": 121476,
         "Stone|XS": 121477
       }
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "55% Cotton / 45% Polyester",
+      "Light fabric (4.5 oz/yd² (153 g/m²))",
+      "Button-down collar",
+      "Dyed-to-match buttons",
+      "Left chest pocket",
+      "Box back pleat",
+      "Adjustable cuffs"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "lw960",
-    "name": "MMS Women's UV Daybreak Shirt",
+    "name": "Port Authority Women's Long Sleeve UV Daybreak Shirt",
     "group": "Apparel",
     "category": "Shirts",
     "icon": "shirt",
@@ -3288,7 +3604,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/lw960.jpg",
     "published": true,
-    "desc": "Port Authority women's long sleeve UV Daybreak shirt: lightweight polyester, wrinkle-resistant, UPF sun protection. MMS printed on the left chest.",
+    "desc": "Experience comfort and style with this versatile shirt designed to tackle the sun and moisture with ease. Its lightweight and highly breathable fabric make it ideal for both outdoor adventures and relaxed indoor settings. Crafted from durable 2.2-ounce polyester poplin, or a 2.5-ounce variant for the white option, this shirt ensures you stay cool and fresh.\n\nEnjoy advanced moisture-wicking technology combined with a UPF rating of 30, providing essential protection when you need it most. The shirt features a straight collar and dyed-to-match buttons, offering a seamless and polished look. Two chest pockets with concealment flaps and hook-and-loop closures add practicality, while the roll-up sleeves with button tabs offer adjustable style options.\n\nFor additional breathability, a vented back panel with mesh ventilation keeps you feeling refreshed. The rounded hem adds a modern touch, making this shirt a perfect choice for both casual wear and light-duty activities.",
     "color_hex": {
       "True Navy": "#18223F",
       "Bright Seafoam": "#5BB993",
@@ -3347,11 +3663,26 @@
       "Deep Black": "red_white",
       "Light Blue": "red_black",
       "White": "red_black"
-    }
+    },
+    "gender": "womens",
+    "specs": [
+      "Lightweight, breathable shirt",
+      "Relaxed styling",
+      "Material: 2.2-ounce, 100% polyester poplin (2.5-ounce for white)",
+      "Moisture-wicking",
+      "UPF 30 protection",
+      "Straight collar",
+      "Dyed-to-match buttons",
+      "Chest pockets with concealment flaps",
+      "Roll sleeves with button tabs",
+      "Vented back panel with mesh",
+      "Rounded hem"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "j763",
-    "name": "MMS Duck Cloth Work Jacket",
+    "name": "CornerStone Unisex Duck Cloth Work Jacket",
     "group": "Apparel",
     "category": "Outerwear",
     "icon": "shirt",
@@ -3390,7 +3721,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/j763.jpg",
     "published": true,
-    "desc": "CornerStone duck canvas work jacket with a quilted lining, the classic Carhartt-style workwear look. MMS embroidered on the left chest.",
+    "desc": "A workwear staple, this Unisex Duck Cloth Work Jacket has triple-needle stitching at the shoulders and armholes so it will last job after job.",
     "color_hex": {
       "Duck Brown": "#794f29",
       "Black": "#111111",
@@ -3491,11 +3822,23 @@
         "Black|XS": 121901,
         "Navy|XS": 121904
       }
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "100% cotton duck cloth",
+      "Heavy fabric (12 oz/yd² (406.9 g/m²))",
+      "Dyed-to-match nylon lining",
+      "Corduroy collar",
+      "Zippered chest pocket",
+      "Adjustable 2-snap sleeves",
+      "Front slash pockets",
+      "Adjustable button waist tabs"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "csv40",
-    "name": "MMS Duck Cloth Vest",
+    "name": "CornerStone Washed Duck Cloth Vest",
     "group": "Apparel",
     "category": "Outerwear",
     "icon": "shirt",
@@ -3529,7 +3872,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/csv40.jpg",
     "published": true,
-    "desc": "CornerStone washed duck cloth vest for layering on the job site. MMS embroidered on the left chest.",
+    "desc": "Rugged and ready to take on the toughest jobs, this warm, soft, layerable vest is enzyme-washed for a lived-in look and easy fit. The length allows tool-belt access, but is also ideal for everyday use.",
     "color_hex": {
       "Duck Brown": "#794f29",
       "Black": "#111111",
@@ -3602,11 +3945,21 @@
         "Duck Brown|XS": 121747,
         "Navy|XS": 121748
       }
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "100% Cotton enzyme-washed duck cloth",
+      "Heavy fabric (12 oz/yd² (406.9 g/m²))",
+      "Rib knit collar",
+      "Metal rivets at crucial stress points",
+      "Front hand warmer pockets",
+      "Interior pocket with hook and loop closure"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "csf630",
-    "name": "MMS Tough Fleece Hoodie",
+    "name": "CornerStone Tough Fleece Pullover Hoodie",
     "group": "Apparel",
     "category": "Sweatshirts",
     "icon": "shirt",
@@ -3642,7 +3995,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/csf630.jpg",
     "published": true,
-    "desc": "CornerStone Tough Fleece heavyweight pullover hoodie, built for cold mornings. MMS printed across the chest.",
+    "desc": "Meet the work-ready hoodie that masterfully combines durability with the comfort of cotton-rich fabric. Thanks to a proprietary treatment, this hoodie offers superior abrasion resistance and lasting colorfastness, ensuring it looks great throughout its lifespan. Designed with toughness in mind, the Tough Fleece Hoodie keeps high-friction areas like elbows and cuffs well-protected, while remaining soft, breathable, and warm for your everyday comfort.\n\nConstructed from a 10-ounce blend of 85% cotton and 15% polyester fleece, it features an unlined 3-panel hood with dyed-to-match drawcords for a cohesive look. The practical front pocket includes a concealed interior phone pocket, ensuring convenience on the go. Finished with reinforced triple-needle stitching and bar tacks at the pockets, and 2x2 rib knit cuffs and hem, this hoodie is built to withstand the rigors of daily life.",
     "color_hex": {
       "Navy": "#1a2237",
       "Black": "#000000",
@@ -3706,11 +4059,25 @@
       "Charcoal Heather": "red_white",
       "Heather Grey": "red_black",
       "Tundra Green": "red_white"
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "Durable cotton-rich fabric",
+      "Superior abrasion resistance",
+      "Improved colorfastness",
+      "10-ounce, 85/15 cotton/polyester fleece",
+      "Soft, breathable, and warm",
+      "Unlined 3-panel hood with drawcords",
+      "Front pocket with interior phone pocket",
+      "Reinforced triple-needle stitching",
+      "Bar tacks at pockets",
+      "2x2 rib knit cuffs and hem."
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "csf635",
-    "name": "MMS Tough Fleece Job Shirt",
+    "name": "CornerStone 12-Oz. Tough Fleece Job Shirt",
     "group": "Apparel",
     "category": "Sweatshirts",
     "icon": "shirt",
@@ -3747,7 +4114,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/csf635.jpg",
     "published": true,
-    "desc": "CornerStone 12-oz Tough Fleece quarter-zip job shirt, a heavyweight work layer. MMS printed on the left chest.",
+    "desc": "Experience the perfect blend of comfort and performance with this robust work-ready job shirt. Crafted from heavyweight, cotton-rich fleece, this garment offers an exceptional feel while standing up to tough conditions. The proprietary fabric treatment enhances abrasion resistance and ensures that it maintains vivid color throughout its life.\n\nMade with a durable 12-ounce, 85/15 cotton/polyester blend, this shirt includes thoughtful features such as a smooth YKK Vislon® molded zipper and practical mic clips at the placket and shoulders. Stay organized with a right chest pocket complete with an integrated pen holder and interior hook and loop compartments, complemented by a dual pen pocket on the left sleeve.\n\nFor added durability, woven duck cloth elbow patches protect high-wear areas, while on-seam side pockets offer convenient storage. The 2x2 rib knit cuffs and hem provide a snug fit, making this job shirt a dependable choice for professionals who demand both comfort and durability.",
     "color_hex": {
       "Navy Blue": "#1b2231",
       "Black": "#000000"
@@ -3785,11 +4152,26 @@
     "fixed_logo": {
       "Navy Blue": "red_white",
       "Black": "red_white"
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "Material: 85/15 cotton/polyester fleece",
+      "Heavyweight 12-ounce fabric",
+      "Anti-abrasion treatment",
+      "YKK Vislon® molded zipper",
+      "Mic clips at placket and shoulders",
+      "Right chest pocket with pen pocket",
+      "Interior hook and loop compartments",
+      "Dual pen pocket on left sleeve",
+      "Woven duck cloth elbow patches",
+      "On-seam side pockets",
+      "2x2 rib knit cuffs and hem"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "cs620",
-    "name": "MMS Thermal-Lined Zip Hoodie",
+    "name": "CornerStone Heavyweight Full-Zip Hooded Sweatshirt with Thermal Lining",
     "group": "Apparel",
     "category": "Sweatshirts",
     "icon": "shirt",
@@ -3828,7 +4210,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/cs620.jpg",
     "published": true,
-    "desc": "CornerStone heavyweight full-zip hoodie with a thermal lining. MMS printed on the left chest.",
+    "desc": "Stay cozy and stylish with this durable hooded sweatshirt, designed to keep you warm and comfortable no matter the weather. Crafted from a sturdy blend of 12-ounce, 60/40 cotton/poly fabric, this sweatshirt is your go-to choice for all-season comfort.\n\nFeaturing a 5.3-ounce, 100% polyester thermal lining, it provides an added layer of warmth. The practical design includes an interior cellphone pocket, while rib knit cuffs and waistband ensure a snug fit. A brass zipper and drawcord with brass eyelets add a touch of classic charm.\n\nConvenient front hand warmer pockets keep your hands toasty, and a decoration access pocket allows for easy personalization. Perfect for everyday wear, this hooded sweatshirt combines functionality with timeless style.",
     "color_hex": {
       "Duck Brown": "#794f29",
       "Athletic Heather": "#aba8b3",
@@ -3891,11 +4273,25 @@
       "Athletic Heather": "red_black",
       "Black": "red_white",
       "Navy": "red_white"
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "Durable hooded sweatshirt",
+      "Thermal lining for warmth",
+      "12-ounce 60/40 cotton/poly blend",
+      "5.3-ounce polyester thermal lining",
+      "Interior cellphone pocket",
+      "Rib knit cuffs and waistband",
+      "Brass zipper",
+      "Drawcord with brass eyelets",
+      "Front hand warmer pockets",
+      "Decoration access pocket"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "st850",
-    "name": "MMS Stretch Quarter-Zip",
+    "name": "Sport-Tek Men's Sport-Wick Stretch Quarter-Zip Pullover",
     "group": "Apparel",
     "category": "Outerwear",
     "icon": "shirt",
@@ -3937,7 +4333,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/st850.jpg",
     "published": true,
-    "desc": "Sport-Tek Sport-Wick stretch quarter-zip: a light, moisture-wicking layer for the office or a cool job site. MMS embroidered on the left chest.",
+    "desc": "An extremely flexible layer with a soft-brushed backing and moisture control for year-round comfort.",
     "color_hex": {
       "True Navy": "#403f51",
       "Black": "#000000",
@@ -4168,11 +4564,21 @@
         "Charcoal Grey|XL": 123808,
         "Charcoal Grey|XS": 123809
       }
-    }
+    },
+    "gender": "mens",
+    "specs": [
+      "90% polyester, 10% spandex jersey",
+      "Medium fabric (6.8 oz/yd² (195 g/m²))",
+      "Chin guard for additional comfort",
+      "Raglan sleeves",
+      "Open cuffs and hem",
+      "Printed size and care label"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "j325",
-    "name": "MMS Soft Shell Vest",
+    "name": "Port Authority Men's Core Soft Shell Vest",
     "group": "Apparel",
     "category": "Outerwear",
     "icon": "shirt",
@@ -4207,7 +4613,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/j325.jpg",
     "published": true,
-    "desc": "Port Authority core soft shell vest: wind- and water-resistant. MMS embroidered on the left chest.",
+    "desc": "Keep your core warm and protected from the elements in this versatile Soft Shell Vest that's easy on the budget.",
     "color_hex": {
       "Dress Blue Navy": "#132237",
       "Battleship Grey": "#272730",
@@ -4298,11 +4704,21 @@
         "Black|XS": 121779,
         "Black Charcoal Heather|XS": 121780
       }
-    }
+    },
+    "gender": "mens",
+    "specs": [
+      "Solid colors: 100% polyester shell; 100% polyester microfleece lining. Black Charcoal Heather: 92% polyester / 8% spandex shell; 100% polyester microfleece lining",
+      "1000MM fabric waterproof rating",
+      "Wind-resistant and water-repellent",
+      "Reverse coil zippers",
+      "Zip-through cadet collar with chin guard",
+      "Front zippered pockets"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "mm7200",
-    "name": "MMS Quilted Jacket",
+    "name": "Mercer+Mettle Men's Quilted Full-Zip Jacket",
     "group": "Apparel",
     "category": "Outerwear",
     "icon": "shirt",
@@ -4335,7 +4751,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/mm7200.jpg",
     "published": true,
-    "desc": "Mercer+Mettle quilted full-zip jacket, a dressier layer for customer visits. MMS embroidered on the left chest.",
+    "desc": "With reliable warmth and durable water repellency in a lightweight package, this trend-forward jacket is made for night-to-day wear. The subtle sheen finish, diamond quilt, and oxidized molded zipper make it a beyond-basic essential.",
     "color_hex": {
       "Deep Black": "#000000",
       "Townsend Green": "#454831"
@@ -4392,11 +4808,20 @@
         "Deep Black|3XL": 121273,
         "Townsend Green|3XL": 121274
       }
-    }
+    },
+    "gender": "mens",
+    "specs": [
+      "Shell: 100% nylon; Lining: 100% polyester; Insulation: 100% polyester",
+      "Water-repellent finish",
+      "Diamond quilting",
+      "Black molded zipper",
+      "Cropped collar"
+    ],
+    "desc_source": "printify"
   },
   {
     "id": "aa9410",
-    "name": "MMS Heavyweight Long Sleeve Pocket Tee",
+    "name": "American Apparel Unisex Super Heavyweight Long Sleeve Pocket Tee",
     "group": "Apparel",
     "category": "T-Shirts",
     "icon": "shirt",
@@ -4430,7 +4855,7 @@
     "fulfillment": "printify",
     "image": "/asset/products/aa9410.jpg",
     "published": true,
-    "desc": "American Apparel super heavyweight cotton long sleeve tee with a chest pocket. MMS printed on the pocket.",
+    "desc": "Explore comfort and style with the Super Heavyweight Collection, crafted from a premium blend of 80% ring-spun cotton and 20% polyester. This fabric, weighing in at 9 oz./yd², is perfect for various printing and decorating techniques, offering you endless possibilities to personalize your look.\n\nDesigned with an oversized fit, this piece features a distinctive wide 2x2 ribbed collar that enhances its casual appeal. The taped neck and shoulders, along with the rolled forward drop shoulder, ensure a perfect fit and streamlined silhouette. Ribbed cuffs add a touch of classic styling, while the large left chest pocket and side seams provide functionality and structure.",
     "color_hex": {
       "Black": "#262626",
       "Bone": "#e9e6e0",
@@ -4501,6 +4926,20 @@
       "Lieutenant": "white",
       "Sea Blue": "white",
       "White": "red_black"
-    }
+    },
+    "gender": "unisex",
+    "specs": [
+      "9 oz./yd², 80/20 ring-spun cotton/polyester",
+      "Premium heavyweight fabric",
+      "Oversize fit",
+      "Wide 2x2 ribbed collar",
+      "Taped neck and shoulders",
+      "Rolled forward drop shoulder",
+      "Ribbed cuffs",
+      "Large left chest pocket",
+      "Side seams",
+      "Tear away label"
+    ],
+    "desc_source": "printify"
   }
 ]

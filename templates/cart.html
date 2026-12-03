@@ -62,7 +62,7 @@ function draw(){
   document.getElementById('ccount').textContent = c.length? c.length+' line item(s)' : '';
   if(!c.length){
     a.innerHTML='<div class="empty"><h3 style="color:#1e2d3b;margin:0 0 8px">Your cart is empty</h3>'+
-      '<p style="margin:0 0 16px">Add business cards, documents, or swag &amp; apparel — they all check out together here.</p>'+
+      '<p style="margin:0 0 16px">Business cards, documents and swag all check out together here.</p>'+
       '<a class="btn" href="/cards">Business cards</a> <a class="btn" href="/documents">Documents</a> '+
       '<a class="btn" href="/swag">Swag &amp; apparel</a></div>';
     return;
@@ -122,13 +122,13 @@ function syncCtx(){ const b=document.getElementById('ctxBox'); if(b) b.style.dis
 function drawSwagSum(){
   const LBL='<div class="lbl" style="font-size:12px;font-weight:800;color:var(--navy);margin:10px 0 4px">';
   const ph=document.getElementById('printHead');          // two payers -> label each block
-  if(ph) ph.innerHTML=(pm==='personal' && groups().swag.length)? LBL+'Cards &amp; documents &mdash; company card</div>' : '';
+  if(ph) ph.innerHTML=(pm==='personal' && groups().swag.length)? LBL+'Cards &amp; documents: company card</div>' : '';
   const el=document.getElementById('swagSum'); if(!el) return;
   if(pm==='anniversary'){
     const left=ANNIV.remaining-swagGoods();
     el.innerHTML='<div class="sumrow"><span>Swag items</span><span>'+money(swagGoods())+'</span></div>'+
       '<div class="sumrow"><span>Anniversary credit</span><span>&minus;'+money(swagGoods())+'</span></div>'+
-      '<div class="sumrow"><span>Shipping &amp; tax</span><span>on MMS</span></div>'+
+      '<div class="sumrow"><span>Shipping &amp; tax</span><span>paid by MMS</span></div>'+
       '<div class="fineprint" style="margin:0 0 4px">'+money(left)+' of your credit left after this order &middot; use by '+esc(ANNIV.last_day_h)+'</div>';
     return;
   }
@@ -141,7 +141,7 @@ function drawSwagSum(){
     el.innerHTML='<div class="sumrow"><span>Swag on your card</span><span class="sub">'+esc(swagQErr||'getting exact price…')+'</span></div>';
     return;
   }
-  el.innerHTML=LBL.replace('margin:10px','margin:2px')+'Swag &mdash; paid by your card</div>'+
+  el.innerHTML=LBL.replace('margin:10px','margin:2px')+'Swag: paid with your card</div>'+
     swagQ.parts.map(p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>').join('');
 }
 async function runSwagQuote(){
@@ -169,7 +169,7 @@ function drawTotal(){
     let h='';
     if(hasPrint && printQ) h+='<div class="sumrow tot"><span>Cards &amp; documents</span><span>'+money(printQ.items+printQ.shipping)+'</span></div>'+
       '<div class="fineprint taxnote">Company card, plus sales tax where the vendor charges it.</div>';
-    h+='<div class="sumrow tot"><span>Swag &mdash; you pay</span><span>'+money(0)+'</span></div>'+
+    h+='<div class="sumrow tot"><span>You pay for swag</span><span>'+money(0)+'</span></div>'+
       '<div class="fineprint taxnote">Happy anniversary! Your credit covers the items; MMS covers shipping and tax.</div>';
     el.innerHTML=h; return;
   }
@@ -207,26 +207,26 @@ function payOpt(id, val, title, desc, disabled){
 function payHTML(hasSwag, swagTotal){
   if(!hasSwag) return '<div class="paynote">Company card (MMS). Business cards and documents are always charged to the company card.</div>';
   const overBudget = BUDGET && swagTotal > BUDGET.remaining;
-  const coDesc = (ROLE==='manager') ? 'Places immediately — no budget or approval.'
+  const coDesc = (ROLE==='manager') ? 'Goes through right away. No budget or approval.'
     : (ROLE==='fse'
-        ? (overBudget ? 'Over your remaining budget ('+money(BUDGET?BUDGET.remaining:0)+') — swag goes to your manager for one approval.'
-                      : 'Within your budget ('+money(BUDGET?BUDGET.remaining:0)+' left) — places immediately.')
-        : 'Sent to your manager for approval, then places automatically.');
+        ? (overBudget ? 'This is over your remaining budget ('+money(BUDGET?BUDGET.remaining:0)+'), so your manager approves the swag first.'
+                      : 'Fits your budget ('+money(BUDGET?BUDGET.remaining:0)+' left), so it goes through right away.')
+        : 'Your manager approves it, then it\'s placed.');
   let h='<label style="font-weight:800;color:#1e2d3b;font-size:13px">Payment for swag</label>';
   if(annivOn()){
     const over=swagGoods()-ANNIV.remaining;
-    h+=payOpt('payAnniv','anniversary','Anniversary credit &mdash; '+money(ANNIV.remaining)+' left',
+    h+=payOpt('payAnniv','anniversary','Anniversary credit ('+money(ANNIV.remaining)+' left)',
       over>1e-9
-        ? 'Your swag items come to '+money(swagGoods())+' &mdash; remove '+money(over)+' to use your credit.'
-        : 'On MMS for your work anniversary: the credit covers the items, MMS covers shipping and tax. No approval. '+
-          '<b>Use it by '+esc(ANNIV.last_day_h)+'</b> &mdash; then it expires.',
+        ? 'Your swag comes to '+money(swagGoods())+'. Take off '+money(over)+' to use your credit.'
+        : 'Your credit pays for the items and MMS pays shipping and tax. No approval needed. '+
+          'Use it by <b>'+esc(ANNIV.last_day_h)+'</b> or it expires.',
       over>1e-9);
   }
   h+=payOpt('payCo','company','Company card (MMS)',coDesc,false);
   if(PERSONAL==='off') h+='<div class="fineprint" style="margin:6px 0 0">Paying with your own card isn\'t available yet.</div>';
   else h+=payOpt('paySelf','personal','My own card',
       (PERSONAL==='stripe'?'Pay by card before it\'s ordered':'Test mode')+
-      ' — you pay the full cost: items, shipping, sales tax, vendor fees and the card processing fee. '+
+      '. You pay the whole cost: items, shipping, sales tax, vendor fees and the card fee. '+
       '<b>NOT reimbursable</b>, skips approval.',false)+
     '<div id="ackWrap" style="display:'+(pm==='personal'?'block':'none')+'"><label class="ack"><input type="checkbox" id="ackBox"'+
       (ack?' checked':'')+' onchange="ack=this.checked">'+
@@ -239,7 +239,7 @@ function footNote(){
   if(pm==='anniversary' && g.swag.length){
     const p = !hasPrint ? '' : (ROLE==='employee' ? ' Your manager gets one approval request for the cards/documents.'
                                                   : ' Cards and documents place immediately.');
-    return 'Swag places immediately with your anniversary credit — no approval.'+p+' Receipt emailed to accounting.';
+    return 'Your swag goes through right away on your anniversary credit.'+p+' Accounting gets the receipt.';
   }
   if(ROLE==='manager') return 'Everything places immediately. Receipt emailed to accounting.';
   if(ROLE==='fse') return 'Cards and documents place immediately. Swag places immediately while it fits your budget.';
@@ -322,7 +322,7 @@ async function checkout(){
                     : o.status==='pending' ? '<b style="color:#b8860b">sent for approval</b>'
                     : (o.status==='failed'||o.status==='error') ? '<b style="color:#c8102e">not placed</b>'
                     : '<b>'+esc(o.status)+'</b>';
-        msg+='<div style="margin:6px 0"><b>'+esc(o.store)+'</b> — '+badge+'<br>'+
+        msg+='<div style="margin:6px 0"><b>'+esc(o.store)+'</b>: '+badge+'<br>'+
              '<span style="color:#6b7884;font-size:12.5px">'+esc(o.order_id)+(o.total?' · '+esc(o.total):'')+
              (o.approver?' · approver: '+esc(o.approver):'')+(o.note?'<br>'+esc(o.note):'')+'</span></div>';
       });
@@ -332,7 +332,7 @@ async function checkout(){
       const failed=keep.size>0;
       modal(failed? 'Part of your order did not go through'
             : j.any_pending? (j.any_placed?'Partly placed, partly sent for approval':'Sent for approval') : 'Order placed!',
-            msg+(j.live?'':'<br><i>(Test mode — nothing was produced or charged.)</i>'));
+            msg+(j.live?'':'<br><i>(Test mode. Nothing was made or charged.)</i>'));
       printQ=null; draw();
     } else {
       modal('Could not place order', esc(j.error||'Something went wrong.'));
