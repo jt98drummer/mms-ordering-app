@@ -177,12 +177,18 @@ BUDGET_STORE = _get("BUDGET_STORE", os.path.join(DATA_DIR, "budgets.json"))
 # --- Work-anniversary credit (Jayce 2026-11-20) ---
 # Every employee, any role, gets ANNIV_CREDIT_USD on each work anniversary to
 # spend on swag: company card, no approval, no personal card. It pays for the
-# ITEMS; MMS covers shipping + sales tax on top. USE IT OR LOSE IT: it can be
-# spent over ANNIV_WINDOW_DAYS days, across any number of orders, then expires.
-# Hire dates come from each person's Microsoft 365 profile (employeeHireDate).
+# ITEMS; MMS covers shipping + sales tax on top. It opens on the 1st of the
+# person's ANNIVERSARY MONTH (not the exact date) and is USE IT OR LOSE IT after
+# ANNIV_WINDOW_MONTHS calendar months (1 = that month only), across any number of
+# orders. Hire dates come from each person's Microsoft 365 profile (employeeHireDate).
 ANNIV_CREDIT_USD    = float(_get("ANNIV_CREDIT_USD", "75"))
-ANNIV_WINDOW_DAYS   = int(_get("ANNIV_WINDOW_DAYS", "30"))
+ANNIV_WINDOW_MONTHS = int(_get("ANNIV_WINDOW_MONTHS", "1"))
 ANNIV_REMINDER_DAYS = int(_get("ANNIV_REMINDER_DAYS", "7"))   # "N days left" reminder email
+# The anniversary EMAILS ("happy anniversary" + the reminder) stay OFF until the site
+# officially launches (after Steph's test order): set ANNIV_EMAILS=on in Render then.
+# While off nothing is emailed AND nothing is marked as sent, so switching it on
+# emails everyone whose anniversary month is still open. The credit works either way.
+ANNIV_EMAILS        = _get("ANNIV_EMAILS", "off").strip().lower() in ("on", "1", "true", "yes")
 LOCAL_TZ            = _get("LOCAL_TZ", "America/Chicago")     # what "today" means for anniversaries
 DEV_HIRE_DATE       = _get("DEV_HIRE_DATE", "")               # DEV mode only: YYYY-MM-DD to try it out
 ANNIV_STORE         = _get("ANNIV_STORE", os.path.join(DATA_DIR, "anniversary.json"))

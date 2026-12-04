@@ -4,10 +4,15 @@
   Hub can give each employee their $75 work-anniversary credit automatically.
 
 .DESCRIPTION
-  Reads a CSV with two columns:
-      Email,HireDate
-      jsmith@mmsinconline.com,2019-03-15
+  Reads a CSV with the columns Email and HireDate, plus an optional Name:
+      Name,Email,HireDate
+      "SMITH, JOHN A",jsmith@mmsinconline.com,2019-03-15
   HireDate may be YYYY-MM-DD (preferred) or M/D/YYYY.
+
+  Name (payroll's "LAST, FIRST M" or "First Last") is a safety check for emails
+  that were worked out from names: every row shows the name on the Microsoft 365
+  account it found, and if the last names don't match the row is marked CHECK
+  and is NOT written, even with -Apply. Fix that person's email and run again.
 
   By default this is a PREVIEW: it signs you in, looks up every person and shows
   what it WOULD set. Nothing changes until you run it again with -Apply.
@@ -65,37 +70,46 @@ function Find-MmsUser([string]$email) {
     return $null
 }
 
+function Get-Letters([string]$s) { return (("" + $s).ToLowerInvariant() -replace '[^a-z]', '') }
+
+function Test-SameSurname([string]$csvName, [string]$m365Name) {
+    # "VAN DER BERG, KAI R" or "Kai Van Der Berg" -> is "vanderberg" in the Microsoft 365 name?
+    $n = ("" + $csvName).Trim()
+    if (-not $n) { return $true }                    # no Name column: nothing to check
+    $last = if ($n.Contains(',')) { $n.Split(',')[0] } else { ($n -split '\s+')[-1] }
+    $last = Get-Letters $last
+    if (-not $last) { return $true }
+    return (Get-Letters $m365Name).Contains($last)
+}
+
 function Invoke-HireDateLoad([object[]]$rows, [switch]$Apply) {
     $today = (Get-Date).ToString('yyyy-MM-dd')
     foreach ($r in $rows) {
         $email = ("" + $r.Email).Trim()
         if (-not $email) { continue }
+        $name = ("" + $r.Name).Trim()
+        $row = { param($date, $m365, $was, $result)
+            [pscustomobject]@{ Email = $email; Name = $name; M365Name = $m365; HireDate = $date; Was = $was; Result = $result } }
         $iso = ConvertTo-HireDate $r.HireDate
-        if (-not $iso) {
-            [pscustomobject]@{ Email = $email; HireDate = $r.HireDate; Was = ''; Result = 'SKIPPED - date not recognised (use YYYY-MM-DD)' }; continue
-        }
-        if ($iso -gt $today) {
-            [pscustomobject]@{ Email = $email; HireDate = $iso; Was = ''; Result = 'SKIPPED - date is in the future' }; continue
-        }
+        if (-not $iso) { & $row $r.HireDate '' '' 'SKIPPED - date not recognised (use YYYY-MM-DD)'; continue }
+        if ($iso -gt $today) { & $row $iso '' '' 'SKIPPED - date is in the future'; continue }
         $u = Find-MmsUser $email
-        if (-not $u) {
-            [pscustomobject]@{ Email = $email; HireDate = $iso; Was = ''; Result = 'NOT FOUND in Microsoft 365' }; continue
-        }
+        if (-not $u) { & $row $iso '' '' 'NOT FOUND in Microsoft 365'; continue }
+        $m365 = "" + $u.displayName
         $was = Get-DatePart $u.employeeHireDate
-        if ($was -eq $iso) {
-            [pscustomobject]@{ Email = $email; HireDate = $iso; Was = $was; Result = 'already set' }; continue
+        if (-not (Test-SameSurname $name $m365)) {
+            & $row $iso $m365 $was 'CHECK - this email is a different person; fix the email (not written)'; continue
         }
-        if (-not $Apply) {
-            [pscustomobject]@{ Email = $email; HireDate = $iso; Was = $was; Result = 'WOULD SET (preview)' }; continue
-        }
+        if ($was -eq $iso) { & $row $iso $m365 $was 'already set'; continue }
+        if (-not $Apply) { & $row $iso $m365 $was 'WOULD SET (preview)'; continue }
         try {
             $body = @{ employeeHireDate = ($iso + 'T00:00:00Z') } | ConvertTo-Json
             Invoke-MgGraphRequest -Method PATCH -Uri ("v1.0/users/{0}" -f $u.id) -Body $body -ContentType 'application/json' | Out-Null
-            [pscustomobject]@{ Email = $email; HireDate = $iso; Was = $was; Result = 'SET' }
+            & $row $iso $m365 $was 'SET'
         } catch {
             $why = $_.Exception.Message
             if ($u.onPremisesSyncEnabled) { $why = 'account is synced from on-premises Active Directory: ' + $why }
-            [pscustomobject]@{ Email = $email; HireDate = $iso; Was = $was; Result = 'FAILED - ' + $why }
+            & $row $iso $m365 $was ('FAILED - ' + $why)
         }
     }
 }
@@ -106,7 +120,7 @@ if ($MyInvocation.InvocationName -ne '.') {          # (skipped when dot-sourced
     $rows = @(Import-Csv -Path $CsvPath)
     if (-not $rows.Count -or -not ($rows[0].PSObject.Properties.Name -contains 'Email') -or
         -not ($rows[0].PSObject.Properties.Name -contains 'HireDate')) {
-        throw "The CSV needs a header row with exactly these two columns: Email,HireDate"
+        throw "The CSV needs a header row with the columns Email and HireDate (Name is optional)"
     }
     if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) {
         Write-Host 'Installing the Microsoft Graph PowerShell module for your account (one time)...'

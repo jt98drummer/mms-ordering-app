@@ -1054,8 +1054,9 @@ def _maybe_sweep():
     """Send today's anniversary emails, at most once a day. The GitHub keep-alive
     pings /health every morning, so no separate scheduler is needed. Runs in the
     background so the ping stays fast; if Microsoft 365 can't be reached, the
-    day's claim is dropped so the next ping tries again."""
-    if not config.AUTH_ENABLED:
+    day's claim is dropped so the next ping tries again. Does nothing (and claims
+    nothing) while config.ANNIV_EMAILS is off, i.e. before launch."""
+    if not config.AUTH_ENABLED or not config.ANNIV_EMAILS:
         return
     key = "anniv-sweep-" + anniversary._today().isoformat()
     if not _claim(key):
@@ -1927,12 +1928,14 @@ def admin_printful():
 def admin_anniversaries():
     """Token-gated. Who has an open anniversary credit, who is MISSING a hire
     date in Microsoft 365 (they'd never get one), and what today's sweep would
-    email. Dry by default; &run=1 actually sends (idempotent - never twice)."""
+    email. Dry by default; &run=1 actually sends (idempotent - never twice),
+    but only once ANNIV_EMAILS is on."""
     if request.args.get("token") != os.environ.get("ADMIN_TOKEN", "mms-discover"):
         abort(403)
     res = anniversary.sweep(dry=request.args.get("run") != "1")
-    res["settings"] = {"credit_usd": config.ANNIV_CREDIT_USD, "window_days": config.ANNIV_WINDOW_DAYS,
-                       "reminder_days": config.ANNIV_REMINDER_DAYS, "timezone": config.LOCAL_TZ}
+    res["settings"] = {"credit_usd": config.ANNIV_CREDIT_USD, "window_months": config.ANNIV_WINDOW_MONTHS,
+                       "reminder_days": config.ANNIV_REMINDER_DAYS, "timezone": config.LOCAL_TZ,
+                       "emails": "on" if config.ANNIV_EMAILS else "off"}
     return jsonify(res)
 
 

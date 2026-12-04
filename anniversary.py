@@ -8,12 +8,14 @@ Every employee (manager, FSE or employee alike) gets config.ANNIV_CREDIT_USD
   * the credit pays for the ITEMS. MMS covers shipping and sales tax on top,
     even when that takes the order past $75. Items beyond the remaining credit
     can't be paid with it;
-  * USE IT OR LOSE IT: it can be spent for ANNIV_WINDOW_DAYS (30) days from the
-    anniversary, across any number of orders. Whatever is left then expires.
-    No stacking or carry-over: each anniversary is its own $75;
-  * the first anniversary is one year after the hire date, which comes from the
-    employee's Microsoft 365 profile (employeeHireDate). Hired Feb 29 -> the
-    anniversary is Feb 28 in non-leap years.
+  * ANNIVERSARY MONTH, not the exact date (managers' review, 2026-12-03): the
+    credit opens on the 1st of the month they were hired in and can be spent
+    until the end of that month (ANNIV_WINDOW_MONTHS = 1; 2 = through the end of
+    the next month), across any number of orders. Whatever is left then
+    expires. No stacking or carry-over: each anniversary is its own $75;
+  * the first one comes in the hire month a year after hiring (hired Dec 20,
+    2025 -> credit Dec 1-31, 2026). The hire date comes from the employee's
+    Microsoft 365 profile (employeeHireDate); only its month and year matter.
 
 Ledger (ANNIV_STORE):  {email: {"<anniversary date>": {"spent": $, "sent": [...]}}}
 try_spend() is the ONLY safe way to spend: it checks and takes the credit in ONE
@@ -61,27 +63,28 @@ def parse_hire(v):
         return None
 
 
-def anniversary_in(hire, year):
-    try:
-        return hire.replace(year=year)
-    except ValueError:                          # Feb 29 hire in a non-leap year
-        return datetime.date(year, 2, 28)
+def _month_start(year, month, plus=0):
+    """1st of the month `plus` months after year/month."""
+    y, m = divmod(month - 1 + plus, 12)
+    return datetime.date(year + y, m + 1, 1)
 
 
 def window(hire, today=None):
     """The credit window open TODAY for someone hired on `hire`, or None.
-    {start, last_day (inclusive), years, key}."""
+    It runs from the 1st of the anniversary month for ANNIV_WINDOW_MONTHS
+    calendar months. {start, last_day (inclusive), years, key}."""
     today = today or _today()
     hire = parse_hire(hire)
     if not hire or hire >= today:
         return None
-    for year in (today.year, today.year - 1):    # a window can span New Year
+    months = max(1, config.ANNIV_WINDOW_MONTHS)
+    for year in (today.year, today.year - 1):    # a 2+ month window can span New Year
         if year <= hire.year:
-            continue                             # no anniversary before the first full year
-        start = anniversary_in(hire, year)
+            continue                             # nothing in the year they were hired
+        start = _month_start(year, hire.month)
         if start > today:
-            continue                             # this year's hasn't happened yet: try last year's
-        last = start + datetime.timedelta(days=config.ANNIV_WINDOW_DAYS - 1)
+            continue                             # this year's month hasn't come yet: try last year's
+        last = _month_start(year, hire.month, months) - datetime.timedelta(days=1)
         if today <= last:
             return {"start": start, "last_day": last, "years": year - hire.year,
                     "key": start.isoformat()}
@@ -264,7 +267,10 @@ def sweep(today=None, users=None, send=None, dry=False):
     it missed (inside the window). Idempotent: each email is claimed in the
     ledger before it's sent, and un-claimed if sending fails so the next run
     retries. dry=True reports what it WOULD send, touching nothing.
+    With config.ANNIV_EMAILS off (before launch) every run is a dry run.
     Returns a summary (no hire dates in it)."""
+    held = not dry and not config.ANNIV_EMAILS
+    dry = dry or held
     today = today or _today()
     send = send or _send
     if users is None:
@@ -274,6 +280,7 @@ def sweep(today=None, users=None, send=None, dry=False):
     if not dry:
         _cache_put({u["email"]: {"hire": u.get("hire"), "at": time.time()} for u in users if u.get("email")})
     out = {"ok": True, "date": today.isoformat(), "people": len(users),
+           "emails": "on" if config.ANNIV_EMAILS else "off - held until ANNIV_EMAILS=on",
            "missing_hire_date": [], "open_credits": [], "sent": [], "failed": []}
     for u in users:
         if not parse_hire(u.get("hire")):

@@ -107,9 +107,11 @@ python test_cards.py                                            # business cards
   spend on swag: **company card, no manager approval, no personal card, never the FSE budget.**
 - **The credit pays the ITEMS** (server-side catalog prices). **MMS covers shipping + sales tax on top,
   even past $75** (Jayce). Items beyond the remaining credit are refused BEFORE anything is placed.
-- **Use it or lose it: 30 days** (`ANNIV_WINDOW_DAYS`) from the anniversary, across any number of orders;
-  then it's gone. No carry-over: each anniversary is its own $75. First one = 1 year after hire;
-  Feb 29 hires get Feb 28; a window can span New Year.
+- **Anniversary MONTH, not the exact date** (managers' review 2026-12-03): the credit opens on the 1st of
+  the month they were hired in and lasts to the end of that month (`ANNIV_WINDOW_MONTHS`=1; 2 = through
+  the end of the next month, which can span New Year). Use it or lose it, across any number of orders.
+  No carry-over: each anniversary is its own $75, keyed by the window's start (`2026-11-01`). First one =
+  the hire month a year later (hired Dec 20 2025 -> Dec 1-31 2026).
 - **Hire dates = Microsoft 365 `employeeHireDate`** (Jayce's choice), read app-only with the existing
   `User.Read.All` (`graph.user_hire_date` / `graph.list_users_hire_dates`; it's only returned when
   `$select`ed), cached 12h per person in `DATA_DIR/hire_dates.json`. ⚠️ **Only works if HR/IT fills that
@@ -124,6 +126,12 @@ python test_cards.py                                            # business cards
   twice; un-claimed on failure → retried. Triggered by the FIRST `/health` ping of the day
   (`_maybe_sweep`, background thread, `O_EXCL` claim) — the keep-alive workflow now also pings daily
   at 13:30 UTC incl. weekends. `/admin/anniversaries` is a DRY run; `&run=1` sends.
+- ⏸️ **`ANNIV_EMAILS` switch — OFF until the official launch (after Steph's test order, Jayce 2026-12-03).**
+  Default off: no sweep runs, nothing is emailed AND nothing is marked sent, so setting `ANNIV_EMAILS=on`
+  in Render at launch emails everyone whose anniversary month is still open (a reminder only, if ≤7 days
+  are left). The credit itself (banner + checkout) works either way. ⚠️ Load hire dates into M365
+  (`tools/set_hire_dates.ps1 -Apply`) only AFTER this build is deployed: the older live build has no
+  switch and would email people the next morning.
 - UI: site-wide green banner + cart option "Anniversary credit — $X left" (never the default, so a
   customer-visit order can't spend someone's gift by accident). DEV: `/setanniv/YYYY-MM-DD`.
 - ⏸️ **Deferred by Jayce ("let's come back to this"):** a no-MMS-logo option on every item and more

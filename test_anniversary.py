@@ -4,9 +4,10 @@ the anniversary ledger or its emails.
     DATA_DIR=/tmp/at MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_anniversary.py
 
 Locks in (Jayce 2026-11-20):
-  * every role gets $75 on each work anniversary (first one a year after hire),
-    from the Microsoft 365 hire date; Feb 29 hires and New-Year windows work
-  * USE IT OR LOSE IT: 30 days, across any number of orders, then it's gone
+  * every role gets $75 in each work-anniversary MONTH (first one the hire month
+    a year after hire), from the Microsoft 365 hire date; it opens on the 1st and
+    closes at the end of the month (a 2-month window spans New Year)
+  * USE IT OR LOSE IT: across any number of orders, then it's gone
   * the credit pays the ITEMS only; MMS covers shipping + tax on top; items over
     the remaining credit are refused before anything is placed
   * no manager approval, no personal card, never touches the FSE budget
@@ -104,18 +105,30 @@ def left(email):
 # =====================================================================
 print("\n=== WHEN THE CREDIT IS OPEN (use it or lose it) ===")
 W = anniversary.window
-check("hired 2020-11-20: open on the anniversary (6 years)",
-      (lambda w: (w["years"], w["last_day"]))(W("2020-11-20", D(2026, 11, 20))), (6, D(2026, 12, 19)))
-check("...still open on day 30 (Dec 19)", bool(W("2020-11-20", D(2026, 12, 19))), True)
-check("...GONE on day 31 (Dec 20)", W("2020-11-20", D(2026, 12, 20)), None)
-check("...not open the day before the anniversary", W("2020-11-20", D(2026, 11, 19)), None)
-check("window spanning New Year: hired Dec 20 -> open Jan 18",
-      (lambda w: w and w["key"])(W("2018-12-20", D(2027, 1, 18))), "2026-12-20")
-check("...and gone Jan 19", W("2018-12-20", D(2027, 1, 19)), None)
-check("no credit in the first year", W("2026-01-05", D(2026, 11, 20)), None)
-check("first credit one year after hire", (lambda w: w and w["years"])(W("2026-01-05", D(2027, 1, 5))), 1)
-check("Feb 29 hire -> Feb 28 in a non-leap year", bool(W("2020-02-29", D(2027, 2, 28))), True)
-check("...and Feb 29 in a leap year", (lambda w: w and w["key"])(W("2020-02-29", D(2028, 2, 29))), "2028-02-29")
+check("hired 2020-11-20: open from Nov 1 to Nov 30 (6 years)",
+      (lambda w: (w["years"], w["start"], w["last_day"]))(W("2020-11-20", D(2026, 11, 20))),
+      (6, D(2026, 11, 1), D(2026, 11, 30)))
+check("...open on the 1st, before the exact anniversary date", bool(W("2020-11-20", D(2026, 11, 1))), True)
+check("...still open on the last day of the month", bool(W("2020-11-20", D(2026, 11, 30))), True)
+check("...GONE on Dec 1", W("2020-11-20", D(2026, 12, 1)), None)
+check("...not open the day before the month", W("2020-11-20", D(2026, 10, 31)), None)
+check("same key for everyone hired that month (one $75 per anniversary)",
+      (W("2020-11-20", D(2026, 11, 5))["key"], W("2019-11-02", D(2026, 11, 5))["key"]), ("2026-11-01", "2026-11-01"))
+check("December hire: Dec 1-31", (lambda w: (w["start"], w["last_day"]))(W("2018-12-20", D(2026, 12, 31))),
+      (D(2026, 12, 1), D(2026, 12, 31)))
+check("...and gone Jan 1", W("2018-12-20", D(2027, 1, 1)), None)
+_wm = config.ANNIV_WINDOW_MONTHS
+config.ANNIV_WINDOW_MONTHS = 2
+check("2-month setting: a December window runs to Jan 31 (spans New Year)",
+      (lambda w: w and (w["key"], w["last_day"]))(W("2018-12-20", D(2027, 1, 31))), ("2026-12-01", D(2027, 1, 31)))
+check("...and is gone Feb 1", W("2018-12-20", D(2027, 2, 1)), None)
+config.ANNIV_WINDOW_MONTHS = _wm
+check("no credit in the year they were hired", W("2026-01-05", D(2026, 11, 20)), None)
+check("first credit: the hire month a year later",
+      (lambda w: w and (w["years"], w["start"]))(W("2025-12-20", D(2026, 12, 3))), (1, D(2026, 12, 1)))
+check("Feb 29 hire -> all of February, leap year or not",
+      (bool(W("2020-02-29", D(2027, 2, 28))), (lambda w: w and w["last_day"])(W("2020-02-29", D(2028, 2, 29)))),
+      (True, D(2028, 2, 29)))
 check("no hire date / future hire date -> no credit", (W(None), W("2030-01-01", D(2026, 11, 20))), (None, None))
 check("Microsoft 365 hire date strings parse to the calendar date",
       [anniversary.parse_hire(v) for v in ("2019-03-15T00:00:00Z", "2019-03-15T05:00:00Z", "junk", "")],
@@ -124,7 +137,7 @@ check("Microsoft 365 hire date strings parse to the calendar date",
 # =====================================================================
 print("\n=== THE LEDGER CAN'T BE OVERSPENT ===")
 reset_ledger()
-k = "2026-11-20"
+k = "2026-11-01"
 check("spend $50", anniversary.try_spend("a@mms.com", k, 50)[0], True)
 check("then $30 more is refused (only $25 left) and nothing is taken",
       (anniversary.try_spend("a@mms.com", k, 30)[0], anniversary.spent("a@mms.com", k)), (False, 50.0))
@@ -138,7 +151,7 @@ ts = [threading.Thread(target=lambda: oks.append(anniversary.try_spend("b@mms.co
 [t.join() for t in ts]
 check("12 simultaneous $10 orders on $75 -> exactly 7 go through, $70 taken",
       (oks.count(True), anniversary.spent("b@mms.com", k)), (7, 70.0))
-check("each anniversary is its own $75 (no carry-over)", anniversary.spent("b@mms.com", "2025-11-20"), 0.0)
+check("each anniversary is its own $75 (no carry-over)", anniversary.spent("b@mms.com", "2025-11-01"), 0.0)
 
 # =====================================================================
 print("\n=== CHECKOUT: ITEMS ON THE CREDIT, SHIPPING + TAX ON MMS, NO APPROVAL ===")
@@ -155,7 +168,7 @@ check("...with NO approval email to the manager",
       [m for m in MAILS if m["subject"].startswith("[MMS Approval]")], [])
 check("...sent to the vendor", len(PF["calls"]), 1)
 check("...the credit paid the ITEMS at the real price (not shipping, not the tampered price)",
-      anniversary.spent(EMP, "2026-11-20"), round(2 * TEE_PRICE, 2))
+      anniversary.spent(EMP, "2026-11-01"), round(2 * TEE_PRICE, 2))
 o = next((x for x in j.get("orders", [])), {})
 check("...the order total includes shipping, which MMS covers",
       float(o.get("total", "$0").strip("$")) > 2 * TEE_PRICE, True)
@@ -164,13 +177,13 @@ check("accounting gets ONE receipt, labelled an anniversary gift",
       ([m["to"] for m in rc], bool(rc) and "Anniversary gift" in rc[0]["subject"]),
       ([[config.ACCOUNTING_EMAIL]], True))
 check("...explaining the credit used, what's left and the deadline",
-      bool(rc) and all(x in rc[0]["html"] for x in ("Work-anniversary", "$75.00", "Dec 19, 2026")), True)
+      bool(rc) and all(x in rc[0]["html"] for x in ("Work-anniversary", "$75.00", "Nov 30, 2026")), True)
 check("shopper is told what's left and the deadline",
-      "left to spend by Dec 19, 2026" in (o.get("note") or ""), True)
+      "left to spend by Nov 30, 2026" in (o.get("note") or ""), True)
 
 st, j = co([TEE])
 check("a second order spends more of the same credit",
-      anniversary.spent(EMP, "2026-11-20"), round(3 * TEE_PRICE, 2))
+      anniversary.spent(EMP, "2026-11-01"), round(3 * TEE_PRICE, 2))
 rem = left(EMP)
 n_pf = len(PF["calls"])
 big = dict(TEE, qty=int(rem // TEE_PRICE) + 1)
@@ -179,9 +192,9 @@ check("items over the remaining credit -> refused, nothing ordered, nothing take
       (st, len(PF["calls"]) - n_pf, left(EMP)), (400, 0, rem))
 check("...and the message says how much to remove", "Remove" in (j.get("error") or ""), True)
 
-TODAY["d"] = D(2026, 12, 20)                               # day 31
+TODAY["d"] = D(2026, 12, 1)                                # the month is over
 st, j = co([TEE])
-check("after 30 days the credit is gone (use it or lose it)", st, 400)
+check("after the anniversary month the credit is gone (use it or lose it)", st, 400)
 TODAY["d"] = D(2026, 11, 20)
 
 as_user("nohire@mms.com", "employee")
@@ -192,7 +205,7 @@ FSE = "fse@mms.com"
 HIRES[FSE] = "2015-11-01"
 as_user(FSE, "fse")
 st, j = co([TEE])
-check("an FSE gets it too (anniversary Nov 1, still open Nov 20)",
+check("an FSE gets it too (November anniversary, still open Nov 20)",
       [x["status"] for x in j.get("orders", [])], ["placed"])
 check("...and it never touches their $250 swag budget", budget.spent(FSE), 0.0)
 
@@ -243,7 +256,7 @@ check("...and spends no anniversary credit", left(E3), 75.0)
 print("\n=== THE CART SHOWS IT ONLY WHEN IT'S OPEN ===")
 as_user(E3, "employee")
 page = c.get("/cart").get_data(as_text=True)
-check("cart carries the open credit", '"remaining": 75.0' in page and "Dec 19, 2026" in page, True)
+check("cart carries the open credit", '"remaining": 75.0' in page and "Nov 30, 2026" in page, True)
 check("site banner announces it", "Work anniversary credit" in page, True)
 as_user("nohire@mms.com", "employee")
 page = c.get("/cart").get_data(as_text=True)
@@ -254,13 +267,12 @@ check("no credit -> no option, no banner",
 print("\n=== DAILY EMAILS: ONCE EACH, RETRIED ON FAILURE, NEVER TWICE ===")
 reset_ledger()
 USERS = [
-    {"email": "today@mms.com", "name": "Ana Lee", "hire": "2021-11-20T00:00:00Z"},    # opens today
-    {"email": "late@mms.com", "name": "Bo Diaz", "hire": "2020-10-27T00:00:00Z"},     # 5 days left, never emailed
+    {"email": "today@mms.com", "name": "Ana Lee", "hire": "2021-11-20T00:00:00Z"},    # November: opens Nov 1
     {"email": "nohire@mms.com", "name": "Cy Moe", "hire": None},                      # missing in M365
     {"email": "spent@mms.com", "name": "Di Fox", "hire": "2019-11-15T00:00:00Z"},     # spent it all
-    {"email": "closed@mms.com", "name": "Ed Kim", "hire": "2019-09-01T00:00:00Z"},    # window closed
+    {"email": "closed@mms.com", "name": "Ed Kim", "hire": "2019-10-01T00:00:00Z"},    # October: closed
 ]
-anniversary.try_spend("spent@mms.com", "2026-11-15", 75)
+anniversary.try_spend("spent@mms.com", "2026-11-01", 75)
 SENT = []
 OK = {"v": True}
 
@@ -270,37 +282,49 @@ def _send(kind, user, st):
     return OK["v"]
 
 
-res = anniversary.sweep(today=D(2026, 11, 20), users=USERS, send=_send, dry=True)
+check("anniversary emails are OFF unless ANNIV_EMAILS is set (held until launch)", config.ANNIV_EMAILS, False)
+res = anniversary.sweep(today=D(2026, 11, 1), users=USERS, send=_send)
+check("switch off: nothing sent and nothing marked sent (it reports who WOULD get one)",
+      (SENT, anniversary.sent_notices("today@mms.com", "2026-11-01"), [x["email"] for x in res["sent"]],
+       res["emails"].startswith("off")), ([], [], ["today@mms.com"], True))
+config.ANNIV_EMAILS = True                                 # launch day: switched on
+res = anniversary.sweep(today=D(2026, 11, 1), users=USERS, send=_send, dry=True)
 check("dry run reports what it would send and sends nothing",
-      (sorted((x["email"], x["kind"]) for x in res["sent"]), SENT),
-      ([("late@mms.com", "reminder"), ("today@mms.com", "start")], []))
-res = anniversary.sweep(today=D(2026, 11, 20), users=USERS, send=_send)
-check("day of: 'happy anniversary' to today's person; a late catch-up sends only the reminder",
-      sorted((e, k) for e, k, _, _ in SENT), [("late@mms.com", "reminder"), ("today@mms.com", "start")])
+      (sorted((x["email"], x["kind"]) for x in res["sent"]), SENT), ([("today@mms.com", "start")], []))
+res = anniversary.sweep(today=D(2026, 11, 1), users=USERS, send=_send)
+check("switched on: 'happy anniversary' to everyone whose month it is (incl. what was held)",
+      sorted((e, k) for e, k, _, _ in SENT), [("today@mms.com", "start")])
 check("people with no hire date are listed for HR", res["missing_hire_date"], ["nohire@mms.com"])
 check("nobody with $0 left or a closed window is emailed",
       [e for e, _, _, _ in SENT if e in ("spent@mms.com", "closed@mms.com")], [])
 SENT.clear()
-anniversary.sweep(today=D(2026, 11, 20), users=USERS, send=_send)
-anniversary.sweep(today=D(2026, 11, 21), users=USERS, send=_send)
+anniversary.sweep(today=D(2026, 11, 1), users=USERS, send=_send)
+anniversary.sweep(today=D(2026, 11, 2), users=USERS, send=_send)
 check("re-running the same day / next day sends nothing again", SENT, [])
 OK["v"] = False
-anniversary.sweep(today=D(2026, 12, 13), users=USERS, send=_send)
-check("7 days left -> reminder attempted (send fails)", [(e, k) for e, k, _, _ in SENT], [("today@mms.com", "reminder")])
+anniversary.sweep(today=D(2026, 11, 24), users=USERS, send=_send)
+check("7 days left (Nov 24) -> reminder attempted (send fails)",
+      [(e, k) for e, k, _, _ in SENT], [("today@mms.com", "reminder")])
 SENT.clear(); OK["v"] = True
-anniversary.sweep(today=D(2026, 12, 14), users=USERS, send=_send)
+anniversary.sweep(today=D(2026, 11, 25), users=USERS, send=_send)
 check("...a failed email is retried on the next run", [(e, k) for e, k, _, _ in SENT], [("today@mms.com", "reminder")])
 SENT.clear()
-anniversary.sweep(today=D(2026, 12, 20), users=USERS, send=_send)
-check("after the window: silence", SENT, [])
+anniversary.sweep(today=D(2026, 12, 1), users=USERS, send=_send)
+check("after the month: silence", SENT, [])
+LATE = [{"email": "late@mms.com", "name": "Bo Diaz", "hire": "2020-11-09T00:00:00Z"}]
+anniversary.sweep(today=D(2026, 11, 26), users=LATE, send=_send)
+anniversary.sweep(today=D(2026, 11, 27), users=LATE, send=_send)
+check("a late catch-up (5 days left, never emailed) sends only the reminder, once",
+      [(e, k) for e, k, _, _ in SENT], [("late@mms.com", "reminder")])
+SENT.clear()
 
-st = anniversary.status("today@mms.com", "2021-11-20", D(2026, 11, 20))
+st = anniversary.status("today@mms.com", "2021-11-20", D(2026, 11, 1))
 subj, html = anniversary.email_for("start", "Ana Lee", st)
 check("anniversary email: greeting, $75, deadline, use-it-or-lose-it",
       ("Happy work anniversary, Ana" in subj and "$75" in subj,
-       all(x in html for x in ("5-year", "Use it by Dec 19, 2026", "use it or lose it", "/swag"))), (True, True))
+       all(x in html for x in ("5-year", "Use it by Nov 30, 2026", "use it or lose it", "/swag"))), (True, True))
 anniversary.try_spend("today@mms.com", st["key"], 42.5)
-st = anniversary.status("today@mms.com", "2021-11-20", D(2026, 12, 14))
+st = anniversary.status("today@mms.com", "2021-11-20", D(2026, 11, 25))
 subj, html = anniversary.email_for("reminder", "Ana Lee", st)
 check("reminder email: what's left + days left", ("$32.50" in subj, "6 more days" in html), (True, True))
 
@@ -310,10 +334,16 @@ _sw, _auth = anniversary.sweep, config.AUTH_ENABLED
 anniversary.sweep = lambda **kw: CALLS.append(1) or {"ok": True}
 config.AUTH_ENABLED = True
 TODAY["d"] = D(2031, 1, 2)                                 # a day no earlier test claimed
+config.ANNIV_EMAILS = False
 for _ in range(3):
     app._maybe_sweep()
 time.sleep(0.3)
-check("three /health pings in one day -> one sweep", len(CALLS), 1)
+check("emails switched off: /health starts no sweep (and claims no day)", len(CALLS), 0)
+config.ANNIV_EMAILS = True
+for _ in range(3):
+    app._maybe_sweep()
+time.sleep(0.3)
+check("switched on: three /health pings in one day -> one sweep", len(CALLS), 1)
 anniversary.sweep, config.AUTH_ENABLED = _sw, _auth
 TODAY["d"] = D(2026, 11, 20)
 check("admin view needs the token", c.get("/admin/anniversaries").status_code, 403)
