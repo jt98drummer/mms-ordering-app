@@ -47,7 +47,7 @@ def as_user(email, role):
 
 SHIP = {"addressLine1": "1 Main", "city": "DSM", "state": "IA", "postCode": "50266",
         "country": "US", "firstName": "A", "lastName": "B", "email": "x@y.com", "phone": "5"}
-CTX = {"purpose": "Customer visit", "recipient": "x", "justification": "y"}
+CTX = {"purpose": "Sales \u2013 Customer visit / gift", "recipient": "x", "justification": "y"}
 
 def _swag(j):
     """Status of the swag order in a unified-checkout response."""

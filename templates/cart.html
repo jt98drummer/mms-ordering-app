@@ -16,15 +16,23 @@ const PERSONAL='{{ personal_pay }}', CARD_FEE='{{ card_fee_txt }}';
 const ANNIV={{ anniv|tojson }};              // open work-anniversary credit, or null
 const BUDGET={{ budget|tojson }};
 const DOC_MAX={{ caps.doc_max }};
-let pm='company', ack=false, printQ=null, qTmr=null, shipSel=null, swagQ=null, swagQErr='', sqSeq=0;
+// The purpose decides how the order can be paid, and the payment decides the purpose:
+// "Personal use" = the anniversary credit or your own card, swag only; every other
+// purpose = the company card. Cards and documents are always a company order of their own.
+const PURPOSES={{ purposes|tojson }}, PERSONAL_USE={{ personal_use|tojson }};
+let pm='company', purpose='', ack=false, printQ=null, qTmr=null, shipSel=null, swagQ=null, swagQErr='', sqSeq=0;
 function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 function money(n){ return '$'+(Number(n)||0).toFixed(2); }
 function imgFallback(img,ic){ const p=img.parentNode; if(p){ p.innerHTML=icon(ic||'tag'); } }
-function groups(){
-  const c=cartGet();
-  return {card:c.filter(i=>i.type==='card'), doc:c.filter(i=>i.type==='doc'), swag:c.filter(i=>i.type==='swag')};
-}
+function split(c){ return {card:c.filter(i=>i.type==='card'), doc:c.filter(i=>i.type==='doc'), swag:c.filter(i=>i.type==='swag')}; }
+function groups(){ return split(cartGet()); }
+// A personal purchase (anniversary credit / own card): this order is the swag only.
+function personalPm(){ return pm==='anniversary' || pm==='personal'; }
+function orderItems(){ const c=cartGet(); return personalPm()? c.filter(i=>i.type==='swag') : c; }
+function ogroups(){ return split(orderItems()); }
+function heldPrint(){ const g=groups(); return personalPm() && (g.card.length+g.doc.length)>0; }
+function personalAvail(){ return annivOn() || PERSONAL!=='off'; }
 function swagGoods(){ return groups().swag.reduce((s,i)=>s+(i.price||0)*(i.qty||1),0); }
 function swagShip(){
   const sw=groups().swag; if(!sw.length) return 0;
@@ -50,55 +58,46 @@ function lineRow(it, idx){
     stepper+'<button class="ci-remove" onclick="rm('+idx+')">Remove</button></div></div>';
 }
 
-function sectionHTML(title, note, items, offset){
-  if(!items.length) return '';
-  return '<div style="margin:0 0 6px"><div class="eyebrow2" style="margin-bottom:6px">'+title+'</div>'+
-    (note?'<div class="fineprint" style="margin:-2px 0 8px">'+note+'</div>':'')+
-    items.map((it,n)=>lineRow(it, offset+n)).join('')+'</div>';
-}
+// Typed-in fields survive a redraw (changing the payment, a quantity or the purpose).
+const FORM_IDS=['x_recipient','x_just','s_fn','s_ln','s_a1','s_a2','s_ct','s_st','s_zp','s_ph'];
+function formGet(){ const o={}; FORM_IDS.forEach(id=>{ const e=document.getElementById(id); if(e) o[id]=e.value; }); return o; }
+function formPut(o){ Object.keys(o||{}).forEach(id=>{ const e=document.getElementById(id); if(e) e.value=o[id]; }); }
 
 function draw(){
+  const keep=formGet();
   const c=cartGet(), g=groups(), a=document.getElementById('cartArea');
   document.getElementById('ccount').textContent = c.length? c.length+' line item(s)' : '';
   if(!c.length){
+    pm='company'; purpose='';
     a.innerHTML='<div class="empty"><h3 style="color:#1e2d3b;margin:0 0 8px">Your cart is empty</h3>'+
       '<p style="margin:0 0 16px">Business cards, documents and swag all check out together here.</p>'+
       '<a class="btn" href="/cards">Business cards</a> <a class="btn" href="/documents">Documents</a> '+
       '<a class="btn" href="/swag">Swag &amp; apparel</a></div>';
     return;
   }
-  // cart order: cards, documents, swag (indices must match cartGet())
-  const idx={}; let n=0; cartGet().forEach((it,i)=>{ idx[i]=i; });
+  if(!g.swag.length){ pm='company'; if(purpose===PERSONAL_USE) purpose=''; }   // cards/documents: company only
   const cardIdx=[], docIdx=[], swagIdx=[];
-  cartGet().forEach((it,i)=>{ (it.type==='card'?cardIdx:it.type==='doc'?docIdx:swagIdx).push(i); });
+  c.forEach((it,i)=>{ (it.type==='card'?cardIdx:it.type==='doc'?docIdx:swagIdx).push(i); });
+  const held=heldPrint();
+  const HELD='<b>Not in this order.</b> Cards and documents go on the company card, so they stay in your cart for their own order.';
   const sec=(title,note,list)=>list.length? '<div class="eyebrow2" style="margin:14px 0 6px">'+title+'</div>'+
       (note?'<div class="fineprint" style="margin:-2px 0 8px">'+note+'</div>':'')+
-      list.map(i=>lineRow(cartGet()[i], i)).join('') : '';
-
-  if(pm==='anniversary' && !annivFits()) pm='company';
-  const goods=swagGoods(), sship=swagShip();
-  const hasPrint = cardIdx.length||docIdx.length;
-  const swagTotal = goods+sship;
+      list.map(i=>lineRow(c[i], i)).join('') : '';
+  const og=ogroups(), hasPrint=og.card.length||og.doc.length;
 
   a.innerHTML='<div class="cartwrap"><div class="panel">'+
-      sec('Business cards','Printed by Gelato · always on the company card', cardIdx)+
-      sec('Documents','Printed by Gelato · max '+DOC_MAX+' sheets per document · always on the company card', docIdx)+
+      sec('Business cards', held? HELD : 'Printed by Gelato · always on the company card', cardIdx)+
+      sec('Documents', held? HELD : 'Printed by Gelato · max '+DOC_MAX+' sheets per document · always on the company card', docIdx)+
       sec('Swag &amp; apparel','Made to order with the MMS logo', swagIdx)+
     '</div>'+
     '<div class="summary"><h3>Checkout</h3>'+
       (swagIdx.length? '<div id="swagSum"></div>' : '')+
-      (hasPrint? '<div id="printHead"></div><div id="printQuote"><div class="sumrow"><span>Printing + shipping</span><span class="sub">enter address below</span></div></div>' : '')+
+      (hasPrint? '<div id="printQuote"><div class="sumrow"><span>Printing + shipping</span><span class="sub">enter address below</span></div></div>' : '')+
       '<div id="grandTot"></div>'+
-      '<div class="ctxbox" id="ctxBox"><h4>Order context <span class="req">*required</span></h4>'+
-        '<div class="fineprint" style="margin:-4px 0 8px">Accounting needs the reason on file for the whole order.</div>'+
-        '<div class="field"><label>Purpose</label><select id="x_purpose"><option value="">Select a purpose...</option>'+
-          '<option>Customer visit</option><option>Trade show / event</option><option>Customer gift</option>'+
-          '<option>New hire / onboarding</option><option>Replacement / reprint</option>'+
-          '<option>Ran out of stock</option><option>Internal / team</option><option>Other</option></select></div>'+
-        '<div class="field"><label>For whom / event</label><input id="x_recipient" placeholder="e.g. ACME site visit, or booth at Process Expo"></div>'+
-        '<div class="field"><label>Justification</label><textarea id="x_just" rows="2" placeholder="Why this order is needed"></textarea></div>'+
-      '</div>'+
-      payHTML(swagIdx.length, swagTotal)+
+      ctxHTML()+
+      payHTML(swagIdx.length)+
+      (held? '<div class="capwarn">This is a personal order, so it\'s your swag only. Your business cards and documents '+
+             'stay in your cart: once this order is placed, check out again to order them on the company card.</div>' : '')+
       '<h3 style="margin:14px 0 8px">Ship to</h3>'+
       '<div class="row2"><div class="field"><label>First name</label><input id="s_fn" value="{{ user.name.split(' ')[0] if user.name else '' }}"></div>'+
         '<div class="field"><label>Last name</label><input id="s_ln" value="{{ user.name.split(' ')[-1] if user.name else '' }}"></div></div>'+
@@ -106,30 +105,53 @@ function draw(){
       '<div class="field"><label>Address line 2</label><input id="s_a2" placeholder="Suite (optional)"></div>'+
       '<div class="row2"><div class="field"><label>City</label><input id="s_ct"></div><div class="field"><label>State</label><input id="s_st" placeholder="IA"></div></div>'+
       '<div class="row2"><div class="field"><label>ZIP</label><input id="s_zp"></div><div class="field"><label>Phone</label><input id="s_ph" placeholder="555-123-4567"></div></div>'+
+      (pm==='anniversary'? annivWarn() : '')+
       '<button class="btn full gold" style="margin-top:14px" id="placeBtn" onclick="checkout()">'+btnLabel()+'</button>'+
       '<div class="fineprint" style="margin-top:8px" id="footNote">'+footNote()+'</div>'+
     '</div></div>';
+  formPut(keep);
   ['s_a1','s_a2','s_ct','s_st','s_zp'].forEach(id=>{ const e=document.getElementById(id); if(e) e.addEventListener('input', quoteSoon); });
-  psel(); syncCtx(); drawSwagSum(); quoteSoon(); drawTotal();
+  drawSwagSum(); quoteSoon(); drawTotal();
 }
-// An anniversary-only swag order is a gift to yourself: no purpose/justification needed.
-function giftOnly(){ const g=groups(); return pm==='anniversary' && g.swag.length && !g.card.length && !g.doc.length; }
-function syncCtx(){ const b=document.getElementById('ctxBox'); if(b) b.style.display=giftOnly()?'none':''; }
+
+// Purpose first: it decides which payments are offered (payHTML).
+function ctxHTML(){
+  const g=groups(), mine=personalPm();
+  const opts=PURPOSES.map(p=>{
+    let label=p, dis=false;
+    if(p===PERSONAL_USE){
+      if(!g.swag.length){ dis=true; label+=' (swag only)'; }
+      else if(!personalAvail()){ dis=true; label+=' (needs an anniversary credit or your own card)'; }
+      else label+=' (anniversary credit or your own card)';
+    }
+    return '<option value="'+esc(p)+'"'+(p===purpose?' selected':'')+(dis?' disabled':'')+'>'+esc(label)+'</option>';
+  }).join('');
+  return '<div class="ctxbox" id="ctxBox"><h4>Order context <span class="req">*required</span></h4>'+
+    '<div class="fineprint" style="margin:-4px 0 8px">'+(mine? 'Personal purchases don\'t need a reason.'
+                                                         : 'Accounting needs the reason on file for the whole order.')+'</div>'+
+    '<div class="field"><label>Purpose</label><select id="x_purpose" onchange="setPurpose(this.value)">'+
+      '<option value="">Select a purpose...</option>'+opts+'</select></div>'+
+    '<div id="ctxMore" style="display:'+(mine?'none':'')+'">'+
+      '<div class="field"><label>For whom / event</label><input id="x_recipient" placeholder="e.g. ACME site visit, or booth at Process Expo"></div>'+
+      '<div class="field"><label>Justification</label><textarea id="x_just" rows="2" placeholder="Why this order is needed"></textarea></div>'+
+    '</div></div>';
+}
+function annivWarn(){
+  return '<div class="capwarn" id="annivWarn"><b>You\'re using your anniversary credit on these items.</b> It\'s for you. '+
+    'If they\'re for a customer, an event or a new hire, choose that purpose instead and they\'ll go on the company card.</div>';
+}
 
 // Swag summary. Company card: catalog items + estimated shipping. Own card:
 // the EXACT amount their card pays — the vendor's charge for this order
 // (items, shipping, fees, sales tax) plus the card processing fee.
 function drawSwagSum(){
-  const LBL='<div class="lbl" style="font-size:12px;font-weight:800;color:var(--navy);margin:10px 0 4px">';
-  const ph=document.getElementById('printHead');          // two payers -> label each block
-  if(ph) ph.innerHTML=(pm==='personal' && groups().swag.length)? LBL+'Cards &amp; documents: company card</div>' : '';
   const el=document.getElementById('swagSum'); if(!el) return;
   if(pm==='anniversary'){
     const left=ANNIV.remaining-swagGoods();
     el.innerHTML='<div class="sumrow"><span>Swag items</span><span>'+money(swagGoods())+'</span></div>'+
-      '<div class="sumrow"><span>Anniversary credit</span><span>&minus;'+money(swagGoods())+'</span></div>'+
+      '<div class="sumrow"><span>Anniversary credit</span><span>&minus;'+money(Math.min(swagGoods(),ANNIV.remaining))+'</span></div>'+
       '<div class="sumrow"><span>Shipping &amp; tax</span><span>paid by MMS</span></div>'+
-      '<div class="fineprint" style="margin:0 0 4px">'+money(left)+' of your credit left after this order &middot; use by '+esc(ANNIV.last_day_h)+'</div>';
+      (left>=-1e-9? '<div class="fineprint" style="margin:0 0 4px">'+money(left)+' of your credit left after this order &middot; use by '+esc(ANNIV.last_day_h)+'</div>' : '');
     return;
   }
   if(pm!=='personal'){
@@ -141,7 +163,7 @@ function drawSwagSum(){
     el.innerHTML='<div class="sumrow"><span>Swag on your card</span><span class="sub">'+esc(swagQErr||'getting exact price…')+'</span></div>';
     return;
   }
-  el.innerHTML=LBL.replace('margin:10px','margin:2px')+'Swag: paid with your card</div>'+
+  el.innerHTML='<div class="lbl" style="font-size:12px;font-weight:800;color:var(--navy);margin:2px 0 4px">Swag: paid with your card</div>'+
     swagQ.parts.map(p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>').join('');
 }
 async function runSwagQuote(){
@@ -161,26 +183,19 @@ async function runSwagQuote(){
 }
 
 // Order total = swag (items + est. shipping) + print (live Gelato quote incl. the
-// shipping speed picked). Shown only once every part of the cart is priced.
+// shipping speed picked). Shown only once every part of the order is priced.
 function drawTotal(){
   const el=document.getElementById('grandTot'); if(!el) return;
-  const g=groups(), hasPrint=g.card.length||g.doc.length;
-  if(pm==='anniversary' && g.swag.length){
-    let h='';
-    if(hasPrint && printQ) h+='<div class="sumrow tot"><span>Cards &amp; documents</span><span>'+money(printQ.items+printQ.shipping)+'</span></div>'+
-      '<div class="fineprint taxnote">Company card, plus sales tax where the vendor charges it.</div>';
-    h+='<div class="sumrow tot"><span>You pay for swag</span><span>'+money(0)+'</span></div>'+
+  const g=ogroups(), hasPrint=g.card.length||g.doc.length;
+  if(pm==='anniversary'){
+    el.innerHTML='<div class="sumrow tot"><span>You pay</span><span>'+money(0)+'</span></div>'+
       '<div class="fineprint taxnote">Happy anniversary! Your credit covers the items; MMS covers shipping and tax.</div>';
-    el.innerHTML=h; return;
+    return;
   }
-  if(pm==='personal' && g.swag.length){
-    // Two different payers: keep the company card and the employee's card apart.
-    let h='';
-    if(hasPrint && printQ) h+='<div class="sumrow tot"><span>Company card total</span><span>'+money(printQ.items+printQ.shipping)+'</span></div>'+
-      '<div class="fineprint taxnote">Plus sales tax, where the vendor charges it.</div>';
-    if(swagQ) h+='<div class="sumrow tot"><span>Your card total</span><span>'+money(swagQ.total)+'</span></div>'+
-      '<div class="fineprint taxnote">Includes sales tax, vendor fees and the card processing fee ('+esc(CARD_FEE)+'). MMS pays none of it.</div>';
-    el.innerHTML=h; return;
+  if(pm==='personal'){
+    el.innerHTML=swagQ? '<div class="sumrow tot"><span>Your card total</span><span>'+money(swagQ.total)+'</span></div>'+
+      '<div class="fineprint taxnote">Includes sales tax, vendor fees and the card processing fee ('+esc(CARD_FEE)+'). MMS pays none of it.</div>' : '';
+    return;
   }
   if(hasPrint && !printQ){ el.innerHTML=''; return; }
   const t=(g.swag.length? swagGoods()+swagShip() : 0) + (printQ? printQ.items+printQ.shipping : 0);
@@ -204,8 +219,13 @@ function payOpt(id, val, title, desc, disabled){
     (pm===val?' checked':'')+(disabled?' disabled':'')+' onchange="setPm(\''+val+'\')"><span>'+
     '<span class="pt">'+title+'</span><br><span class="pd">'+desc+'</span></span></label>';
 }
-function payHTML(hasSwag, swagTotal){
+// Which payments are offered follows the purpose: Personal use -> anniversary credit /
+// own card only; a company purpose -> company card only; no purpose yet -> all of them
+// (picking a personal one then sets the purpose to Personal use).
+function payHTML(hasSwag){
   if(!hasSwag) return '<div class="paynote">Company card (MMS). Business cards and documents are always charged to the company card.</div>';
+  const mine=purpose===PERSONAL_USE, company=purpose && !mine;
+  const swagTotal=swagGoods()+swagShip();
   const overBudget = BUDGET && swagTotal > BUDGET.remaining;
   const coDesc = (ROLE==='manager') ? 'Goes through right away. No budget or approval.'
     : (ROLE==='fse'
@@ -213,44 +233,54 @@ function payHTML(hasSwag, swagTotal){
                       : 'Fits your budget ('+money(BUDGET?BUDGET.remaining:0)+' left), so it goes through right away.')
         : 'Your manager approves it, then it\'s placed.');
   let h='<label style="font-weight:800;color:#1e2d3b;font-size:13px">Payment for swag</label>';
-  if(annivOn()){
-    const over=swagGoods()-ANNIV.remaining;
-    h+=payOpt('payAnniv','anniversary','Anniversary credit ('+money(ANNIV.remaining)+' left)',
-      over>1e-9
-        ? 'Your swag comes to '+money(swagGoods())+'. Take off '+money(over)+' to use your credit.'
-        : 'Your credit pays for the items and MMS pays shipping and tax. No approval needed. '+
-          'Use it by <b>'+esc(ANNIV.last_day_h)+'</b> or it expires.',
-      over>1e-9);
+  if(!mine) h+=payOpt('payCo','company','Company card (MMS)',coDesc,false);
+  if(!company){
+    if(annivOn()){
+      const over=swagGoods()-ANNIV.remaining;
+      h+=payOpt('payAnniv','anniversary','Anniversary credit ('+money(ANNIV.remaining)+' left)',
+        over>1e-9
+          ? 'Your swag comes to '+money(swagGoods())+'. Take off '+money(over)+' to use your credit.'
+          : 'For you, not for customers. Your credit pays for the items and MMS pays shipping and tax. '+
+            'No approval needed. Use it by <b>'+esc(ANNIV.last_day_h)+'</b> or it expires.',
+        over>1e-9 && pm!=='anniversary');
+    }
+    if(PERSONAL!=='off') h+=payOpt('paySelf','personal','My own card',
+        (PERSONAL==='stripe'?'Pay by card before it\'s ordered':'Test mode')+
+        '. You pay the whole cost: items, shipping, sales tax, vendor fees and the card fee. '+
+        '<b>NOT reimbursable</b>, skips approval.',false)+
+      '<div id="ackWrap" style="display:'+(pm==='personal'?'block':'none')+'"><label class="ack"><input type="checkbox" id="ackBox"'+
+        (ack?' checked':'')+' onchange="ack=this.checked">'+
+        '<span>I understand my card pays the full cost and it is <b>NOT reimbursable</b>.</span></label></div>';
+    else if(mine && !annivOn()) h+='<div class="fineprint" style="margin:6px 0 0">Paying with your own card isn\'t available yet.</div>';
+  } else if(personalAvail()){
+    h+='<div class="fineprint" style="margin:6px 0 0">Buying for yourself'+(annivOn()?' with your anniversary credit':'')+
+       '? Choose <b>Personal use</b> as the purpose.</div>';
   }
-  h+=payOpt('payCo','company','Company card (MMS)',coDesc,false);
-  if(PERSONAL==='off') h+='<div class="fineprint" style="margin:6px 0 0">Paying with your own card isn\'t available yet.</div>';
-  else h+=payOpt('paySelf','personal','My own card',
-      (PERSONAL==='stripe'?'Pay by card before it\'s ordered':'Test mode')+
-      '. You pay the whole cost: items, shipping, sales tax, vendor fees and the card fee. '+
-      '<b>NOT reimbursable</b>, skips approval.',false)+
-    '<div id="ackWrap" style="display:'+(pm==='personal'?'block':'none')+'"><label class="ack"><input type="checkbox" id="ackBox"'+
-      (ack?' checked':'')+' onchange="ack=this.checked">'+
-      '<span>I understand my card pays the full cost and it is <b>NOT reimbursable</b>.</span></label></div>';
-  return h+'<div class="fineprint" style="margin:6px 0 0">Business cards and documents in this cart are always on the company card.</div>';
+  if(mine && pm==='anniversary' && !annivFits())
+    h+='<div class="capwarn">Your swag comes to '+money(swagGoods())+' and your credit has '+money(ANNIV.remaining)+
+       ' left. Take off '+money(swagGoods()-ANNIV.remaining)+' of items'+(PERSONAL!=='off'?', or pay with your own card':'')+'.</div>';
+  return h+(personalPm()? '' : '<div class="fineprint" style="margin:6px 0 0">Business cards and documents in this cart are always on the company card.</div>');
 }
-function btnLabel(){ const g=groups(); return (g.card.length||g.doc.length||g.swag.length)?'Place order':'Place order'; }
+function btnLabel(){ return pm==='anniversary'? 'Place order with my anniversary credit' : 'Place order'; }
 function footNote(){
-  const g=groups(), hasPrint=g.card.length||g.doc.length;
-  if(pm==='anniversary' && g.swag.length){
-    const p = !hasPrint ? '' : (ROLE==='employee' ? ' Your manager gets one approval request for the cards/documents.'
-                                                  : ' Cards and documents place immediately.');
-    return 'Your swag goes through right away on your anniversary credit.'+p+' Accounting gets the receipt.';
-  }
+  if(pm==='anniversary') return 'Your swag goes through right away on your anniversary credit. Accounting gets the receipt.';
+  if(pm==='personal') return 'Your swag is ordered once your card payment goes through. Your receipt is emailed to you.';
   if(ROLE==='manager') return 'Everything places immediately. Receipt emailed to accounting.';
   if(ROLE==='fse') return 'Cards and documents place immediately. Swag places immediately while it fits your budget.';
   return 'Your manager receives one approval request for this order; it places automatically once approved.';
 }
-function setPm(v){ pm=v; const w=document.getElementById('ackWrap'); if(w) w.style.display=(v==='personal')?'block':'none';
-  const f=document.getElementById('footNote'); if(f) f.textContent=footNote();
-  syncCtx();
-  psel(); drawSwagSum(); drawTotal(); if(v==='personal') runSwagQuote(); }
-function psel(){ [['payCo','company'],['paySelf','personal'],['payAnniv','anniversary']].forEach(([id,v])=>{
-  const e=document.getElementById(id); if(e) e.classList.toggle('sel', pm===v); }); }
+function setPm(v){
+  pm=v;
+  if(personalPm()) purpose=PERSONAL_USE;
+  else if(purpose===PERSONAL_USE) purpose='';
+  draw();
+}
+function setPurpose(v){
+  purpose=v;
+  if(v===PERSONAL_USE){ if(!personalPm()) pm = annivFits()? 'anniversary' : (PERSONAL!=='off'? 'personal' : 'anniversary'); }
+  else if(v && personalPm()) pm='company';
+  draw();
+}
 function rm(i){ const c=cartGet(); c.splice(i,1); cartSave(c); draw(); }
 function chg(i,d){ const c=cartGet(); if(i<0||i>=c.length) return;
   let q=(c[i].qty||1)+d;
@@ -275,7 +305,7 @@ function fmtRange(a,b){ if(!a) return '';
 function quoteSoon(){ clearTimeout(qTmr); qTmr=setTimeout(()=>{ runQuote(); runSwagQuote(); }, 650); }
 async function runQuote(){
   const box=document.getElementById('printQuote'); if(!box) return;
-  const g=groups(); if(!(g.card.length||g.doc.length)) return;
+  const g=ogroups(); if(!(g.card.length||g.doc.length)) return;
   const s=shipObj();
   if(!s.addressLine1||!s.city||!s.postCode){
     box.innerHTML='<div class="sumrow"><span>Printing + shipping</span><span class="sub">enter address below</span></div>'; printQ=null; return; }
@@ -284,6 +314,7 @@ async function runQuote(){
     const r=await fetch('/api/quote/print',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({items:cartGet().filter(i=>i.type==='card'||i.type==='doc'),ship:s,ship_method:shipSel})});
     const j=await r.json();
+    if(!document.getElementById('printQuote')) return;     // switched to a personal order meanwhile
     if(!j.ok){ box.innerHTML='<div class="sumrow"><span>Printing + shipping</span><span class="sub">'+esc(j.error||'unavailable')+'</span></div>'; printQ=null; drawTotal(); return; }
     printQ=j; shipSel=j.method_uid;
     const opts=j.options||[];
@@ -302,17 +333,22 @@ async function runQuote(){
 
 async function checkout(){
   const g=id=>(document.getElementById(id)||{}).value||'';
-  const ctx={purpose:g('x_purpose'),recipient:g('x_recipient'),justification:g('x_just')};
-  if(!giftOnly() && (!ctx.purpose||!ctx.justification.trim())){ modal('Context required','Please choose a purpose and add a short justification.'); return; }
-  const gs=groups();
-  if(pm==='personal' && gs.swag.length && !ack){ modal('Please acknowledge','Tick the box confirming personal-card swag is NOT reimbursable.'); return; }
+  const mine=personalPm();
+  const ctx={purpose:purpose,recipient:g('x_recipient'),justification:g('x_just')};
+  if(!purpose){ modal('Choose a purpose','Please choose the purpose of this order.'); return; }
+  if(purpose===PERSONAL_USE && !mine){ modal('Choose how to pay','Personal use is paid with your anniversary credit or your own card.'); return; }
+  if(!mine && !ctx.justification.trim()){ modal('Context required','Please add a short justification.'); return; }
+  if(pm==='anniversary' && !annivFits()){ modal('Over your anniversary credit','Your swag comes to '+money(swagGoods())+
+      ' and your credit has '+money(ANNIV.remaining)+' left. Please take some items off.'); return; }
+  if(pm==='personal' && !ack){ modal('Please acknowledge','Tick the box confirming personal-card swag is NOT reimbursable.'); return; }
   const ship=shipObj();
   if(!ship.addressLine1||!ship.city){ modal('Add a shipping address','Please fill in at least address line 1 and city.'); return; }
+  const items=orderItems(), og=split(items), held=heldPrint();
   const btn=document.getElementById('placeBtn'); btn.textContent='Placing order...';
   try{
     const r=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({items:cartGet(),context:ctx,payment:pm,ack_not_reimbursable:ack,ship,
-                           ship_method:(gs.card.length||gs.doc.length)?shipSel:null})});
+      body:JSON.stringify({items:items,context:ctx,payment:og.swag.length?pm:'company',ack_not_reimbursable:ack,ship,
+                           ship_method:(og.card.length||og.doc.length)?shipSel:null})});
     const j=await r.json();
     if(j.ok && j.checkout_url){ window.location.href=j.checkout_url; return; }
     if(j.ok){
@@ -326,20 +362,22 @@ async function checkout(){
              '<span style="color:#6b7884;font-size:12.5px">'+esc(o.order_id)+(o.total?' · '+esc(o.total):'')+
              (o.approver?' · approver: '+esc(o.approver):'')+(o.note?'<br>'+esc(o.note):'')+'</span></div>';
       });
-      // keep anything that did NOT go through in the cart, so it can be retried
+      // keep anything that did NOT go through, and anything that wasn't in this order
       const keep=new Set(j.failed_kinds||[]);
-      cartSave(cartGet().filter(i=>keep.has(i.type==='swag'?'swag':'print')));
+      cartSave(cartGet().filter(i=>keep.has(i.type==='swag'?'swag':'print') || (held && i.type!=='swag')));
+      if(held) msg+='<div style="margin:10px 0 0">Your business cards and documents are still in your cart. '+
+                    'Check out again to order them on the company card.</div>';
       const failed=keep.size>0;
       modal(failed? 'Part of your order did not go through'
             : j.any_pending? (j.any_placed?'Partly placed, partly sent for approval':'Sent for approval') : 'Order placed!',
             msg+(j.live?'':'<br><i>(Test mode. Nothing was made or charged.)</i>'));
-      printQ=null; draw();
+      printQ=null; pm='company'; purpose=''; ack=false; draw();
     } else {
       modal('Could not place order', esc(j.error||'Something went wrong.'));
       if(r.status===409){ shipSel=null; runQuote(); }
     }
   }catch(e){ modal('Error', String(e)); }
-  const b=document.getElementById('placeBtn'); if(b) b.textContent='Place order';
+  const b=document.getElementById('placeBtn'); if(b) b.textContent=btnLabel();
 }
 draw();
 </script>{% endblock %}

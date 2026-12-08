@@ -2,7 +2,43 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — where we left off (2026-12-01, launch week)
+## 👉 START HERE — where we left off (2026-12-07, before Steph's test order)
+
+**Built 2026-12-07 for Steph's test** (managers' meeting changes + Jayce's list):
+- **Purposes** (`app.PURPOSES`, 5): Sales – Customer visit / gift, Sales – Trade show / event,
+  Sales – Literature & business cards, New hire onboarding, Personal use (Jayce merged visit + gift
+  2026-12-08: redundant). Accounting codes Sales → Advertising,
+  Personal use → Employee Relations. **The purpose decides the payment and the reverse**
+  (`app._order_context`, enforced server-side): Personal use = anniversary credit or own card, swag only,
+  never the company card, no reason asked (auto-filled); every other purpose = company card + justification.
+  **Personal and company purchases are separate orders**: a personal checkout takes only the swag and the
+  cards/documents stay in the cart (`SEPARATE_ORDERS`). Yellow warning when the anniversary credit is picked.
+- **Business-card back QR codes** now open the Dec 2026 line cards on mmsinconline.com (Jayce's links, verified
+  byte-identical to his files). `gen_card_art.py` swaps the QR in marketing's back art (`LINE_CARD_URLS`);
+  `test_cards.py` decodes them. The same two PDFs replaced doc2/doc3 in the Documents store.
+- **Every document is 8.5 x 11** on Gelato letter paper: doc1 (was 5.5x8.5) and doc10 (was 10.67x16) refit with
+  `tools/fit_to_letter.py`; `gen_doc_pages.py` refuses other sizes and now also writes the thumbnails;
+  `test_rules.py` checks every document.
+- **Email test mode** `MAIL_REDIRECT_TO` (Jayce: test every email on marketing@ first): set it in Render and
+  EVERY email goes only there, subject `[TEST]`, with who it would have gone to. `/admin/mailtest?token=…&send=1`
+  sends one sample of each of the 8 email kinds (refuses unless test mode is on). `/health` shows
+  `email_test_mode`. **Delete `MAIL_REDIRECT_TO` in Render once the emails are verified**: while it's set,
+  managers, accounting and every orderer get nothing (it all goes to the test mailbox).
+- **Prices refreshed 2026-12-07** with `tools/refresh_prices.py --write` (Printful catalog + live shipping,
+  Printful's own order-cost estimate as a check, Printify product costs). 22 of 37 published items changed,
+  all Printful: items ~+2%, first-item shipping +$0.10 to +$0.40 (beanie ap11 also +$0.30, a fee the catalog price
+  missed). The 15 Printify items were already exact. Re-run before launch / whenever a vendor reprices.
+  Embroidered Printful items (caps ap10/ap21, beanie ap11, backpack ev16) also incur a $6.50 digitization fee
+  per order: the personal-card charge includes it (it comes from Printful's estimate); company-card budgets
+  count items + shipping only. Sales tax is added by the vendor (receipts say "before sales tax").
+- **`tools/check_printful_combos.py`** asks Printful (cost estimate, nothing ordered) whether it accepts every
+  size and every colour x logo of every published Printful item, built exactly as a real order. It found:
+  the Can Cooler (ev2) "Regular" size refused (the print spec is the Slim's) → now **Slim only**, which is what
+  its preview shows; Embroidered Patches (ev10) refused for every combination ("Invalid position" on
+  `embroidery_patch_front`) → **unpublished** until fixed (accepted without a position, but then it isn't 1:1
+  with the preview). After the fixes: 0 refused.
+- `app.py` / `catalog.py` now open the catalogs as UTF-8 (on Windows the default codepage garbled "3″×3″"),
+  and `gen_products.py` / `refresh_prices.py` write `swag_catalog.json` as UTF-8 (no `″` churn).
 
 **Jayce wants to launch the week of 2026-12-07; finish line Wednesday 2026-12-02.**
 
@@ -45,6 +81,8 @@ DATA_DIR=/tmp/a MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_anni
 DATA_DIR=/tmp/p MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_printify.py      # Printify apparel
 powershell -ExecutionPolicy Bypass -File tools/test_set_hire_dates.ps1                     # hire-date loader
 python test_cards.py                                            # business cards: print == preview (needs pymupdf zxing-cpp)
+python tools/refresh_prices.py            # live: what vendors charge now vs the catalog (--write to update)
+python tools/check_printful_combos.py     # live: Printful accepts every size/colour/logo as ordered (~3 min)
 ```
 
 ### Swag store: shop by category (Jayce, 2026-12-01)
@@ -118,9 +156,11 @@ python test_cards.py                                            # business cards
   field in Entra** — `/admin/anniversaries?token=…` lists everyone missing one (unverified so far).
 - Ledger `DATA_DIR/anniversary.json`: `try_spend()` is the ONLY safe way to spend (check + take in one
   file-locked step, `budget._FileLock`); `release()` on vendor rejection.
-- Checkout `payment:"anniversary"` → `_place_anniversary_swag()`; cards/documents in the same cart keep
-  their normal rules. A swag-only anniversary order needs no purpose/justification (auto-filled
-  "Work anniversary gift"). Accounting's receipt is subject-tagged "Anniversary gift" with a green banner.
+- Checkout `payment:"anniversary"` → `_place_anniversary_swag()`. It's a personal purchase: swag only
+  (cards/documents in the cart are refused with `SEPARATE_ORDERS` and stay in the cart for their own
+  company order), purpose auto-filled **"Personal use"**, no reason asked (see "Purposes" below).
+  Accounting's receipt is subject-tagged "Anniversary gift" with a green banner. The cart shows a yellow
+  "You're using your anniversary credit on these items" warning while it's selected.
 - **Emails (daily sweep):** "Happy N-year anniversary — $75, use by <date>" when it opens, and a reminder
   at 7 days left (`ANNIV_REMINDER_DAYS`) if any is unspent. Claimed in the ledger before sending → never
   twice; un-claimed on failure → retried. Triggered by the FIRST `/health` ping of the day

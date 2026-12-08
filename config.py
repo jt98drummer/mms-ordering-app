@@ -76,6 +76,11 @@ AUTH_ENABLED = bool(MS_TENANT_ID and MS_CLIENT_ID and MS_CLIENT_SECRET)
 # Mailbox that Graph sends receipts/approvals *from* (needs app-only Mail.Send).
 MAIL_SENDER = _get("MAIL_SENDER", NOTIFY_EMAIL)
 MAIL_MODE   = _get("MAIL_MODE", "auto").lower()       # auto = send if creds else save to outbox
+# TEST switch (Jayce 2026-12-07): when set, EVERY email the app sends goes ONLY to this
+# address - receipts, approvals, rejections, alerts, anniversary emails. To/CC/BCC are
+# replaced, the subject starts with [TEST] and a box at the top says who it would have
+# gone to. Approve/Reject links in a redirected email still work. Blank = normal delivery.
+MAIL_REDIRECT_TO = _get("MAIL_REDIRECT_TO", "").strip()
 
 # --- Where accounting receipts go ---
 ACCOUNTING_EMAIL  = _get("ACCOUNTING_EMAIL", "accounting@mmsinconline.com")

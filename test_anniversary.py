@@ -79,7 +79,7 @@ anniversary.graph.send_mail = _fake_mail
 
 SHIP = {"firstName": "J", "lastName": "T", "addressLine1": "1501 42nd St", "city": "West Des Moines",
         "state": "IA", "postCode": "50266", "country": "US", "email": "j@x.com", "phone": "5155551234"}
-CTX = {"purpose": "Other", "recipient": "", "justification": "work anniversary"}
+CTX = {"purpose": "Sales \u2013 Customer visit / gift", "recipient": "", "justification": "work anniversary"}
 TEE = {"type": "swag", "id": "ap3", "color": "Navy", "size": "L", "qty": 1, "logo": "white"}
 CARD = {"type": "card", "name": "Jane Doe", "title": "AE", "email": "j@x", "phone": "5", "qty": 100}
 TEE_PRICE = app.SWAG_BY_ID["ap3"]["price"]
@@ -222,16 +222,26 @@ r = c.post("/api/checkout", json={"items": [TEE], "context": {}, "payment": "ann
 check("anniversary-only order needs no purpose/justification (it's a gift)",
       [x["status"] for x in (r.get_json() or {}).get("orders", [])], ["placed"])
 r = c.post("/api/checkout", json={"items": [CARD, TEE], "context": {}, "payment": "anniversary", "ship": SHIP})
-check("...but a cart with business cards still does", r.status_code, 400)
+check("...but business cards in the same order are refused (a company order of their own)",
+      (r.status_code, (r.get_json() or {}).get("error")), (400, app.SEPARATE_ORDERS))
 
-print("\n=== MIXED CART: CARDS FOLLOW THE NORMAL RULES, SWAG USES THE CREDIT ===")
+print("\n=== PERSONAL AND COMPANY PURCHASES ARE SEPARATE ORDERS ===")
 E2 = "emp2@mms.com"
 HIRES[E2] = "2019-11-20"
 as_user(E2, "employee")
 MAILS.clear()
 st, j = co([CARD, TEE])
-check("employee: cards wait for approval, swag places on the credit",
-      sorted((x["kind"], x["status"]) for x in j.get("orders", [])), [("print", "pending"), ("swag", "placed")])
+check("cards + swag on the credit -> refused: nothing ordered, no credit used, no email",
+      (st, left(E2), len(MAILS)), (400, 75.0, 0))
+st, j = co([TEE])
+check("the swag alone goes through on the credit", [x["status"] for x in j.get("orders", [])], ["placed"])
+rc = [m for m in MAILS if m["subject"].startswith("[MMS Order]")]
+check("...and accounting's receipt says Personal use",
+      bool(rc) and "<td style=\"padding:5px 10px\" colspan=\"2\">Personal use</td>" in rc[0]["html"], True)
+MAILS.clear()
+st, j = co([CARD], payment="company")
+check("then the cards go as their own company order (employee: approval)",
+      [x["status"] for x in j.get("orders", [])], ["pending"])
 ap = [m for m in MAILS if m["subject"].startswith("[MMS Approval]")]
 check("...ONE approval email, for the cards only",
       (len(ap), bool(ap) and "Swag" not in ap[0]["html"]), (1, True))

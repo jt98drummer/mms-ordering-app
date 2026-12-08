@@ -9,6 +9,10 @@ card plus 0.125 in of bleed on every side.
     back_north.pdf    MN / WI / Dakotas line card
     back_both.pdf     both line cards (technicians, and anyone who picks "Both")
 
+The QR codes on the backs are REPLACED with ones that open LINE_CARD_URLS (marketing's
+files carry whatever link was current when they were made). Each new QR fills exactly
+the printed square of the one it replaces, in the same navy; nothing else on the back changes.
+
 Writes:
     assets/cards/front_blank.png    the front at 600 dpi, bleed included, with the sample
                                     name / title / email / phone and the sample QR taken out
@@ -20,8 +24,8 @@ For a new design: replace the PDFs, run this, compare the numbers it prints with
 card_render.FIELDS / QR_BOX, then run test_cards.py.
 """
 import os
-import pymupdf
-from PIL import Image, ImageChops
+import pymupdf, qrcode
+from PIL import Image, ImageChops, ImageDraw
 
 import card_render
 
@@ -29,6 +33,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "assets", "cards", "source")
 OUT = os.path.join(HERE, "assets", "cards")
 PREVIEW = os.path.join(HERE, "assets", "backs")
+
+# What the QR codes on the card backs open: the current line cards on the company
+# website (Jayce, 2026-12-07). For a new line card, put its link here, run this,
+# update LINE_CARDS in test_cards.py, then run test_cards.py.
+LINE_CARD_URLS = {
+    "south": "https://www.mmsinconline.com/_files/ugd/0d9581_c6d0a4f419d64dd4ab992dc5f377885c.pdf",  # IA / NE / Western IL
+    "north": "https://www.mmsinconline.com/_files/ugd/0d9581_2703168fdcbe40d39872285df1ae71ed.pdf",  # MN / WI / Dakotas
+}
+BACK_QRS = {"south": ["south"], "north": ["north"], "both": ["south", "north"]}   # left to right
 
 SAMPLE = {"name": "John Doe", "title": "Account Manager",
           "email": "jdoe@mmsinconline.com", "phone": "555-123-4567"}
@@ -91,11 +104,55 @@ def blank_front():
     print("wrote assets/cards/front_blank.png", after.size)
 
 
+def _qr_paths(page):
+    """The line-card QR codes on a back: the navy vector paths with hundreds of
+    segments (everything else on the back is a handful of shapes and text), left to right."""
+    return sorted([d for d in page.get_drawings() if len(d["items"]) > 50], key=lambda d: d["rect"].x0)
+
+
+def _ink_square(img, rect):
+    """Pixel box of the ink inside rect (points, padded): the QR as it is printed."""
+    k = card_render.DPI / 72
+    box = (int((rect.x0 - 3) * k), int((rect.y0 - 3) * k), int((rect.x1 + 3) * k), int((rect.y1 + 3) * k))
+    inner = ImageChops.invert(img.crop(box).convert("L")).point(lambda v: 255 if v > 40 else 0).getbbox()
+    return (box[0] + inner[0], box[1] + inner[1], box[0] + inner[2], box[1] + inner[3])
+
+
+def _draw_qr(img, url, box, colour):
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=0)
+    qr.add_data(url); qr.make(fit=True)
+    m = qr.get_matrix()
+    n = len(m)
+    x0, y0, x1, y1 = box
+    sx, sy = (x1 - x0) / n, (y1 - y0) / n
+    d = ImageDraw.Draw(img)
+    for r, row in enumerate(m):
+        for c, on in enumerate(row):
+            if on:
+                d.rectangle([round(x0 + c * sx), round(y0 + r * sy),
+                             round(x0 + (c + 1) * sx) - 1, round(y0 + (r + 1) * sy) - 1], fill=colour)
+    return n
+
+
 def backs():
     for kind in ("south", "north", "both"):
         page = pymupdf.open(os.path.join(SRC, "back_%s.pdf" % kind))[0]
         check_page(page, "back_%s.pdf" % kind)
         img = raster(page)
+        paths = _qr_paths(page)
+        assert len(paths) == len(BACK_QRS[kind]),             "back_%s.pdf: expected %d QR code(s), found %d" % (kind, len(BACK_QRS[kind]), len(paths))
+        for d, region in zip(paths, BACK_QRS[kind]):
+            # The ink square is ALL the ink within 3 pt of the QR, so the QR stands
+            # alone on white: blanking that square removes the old code and nothing else.
+            sq = _ink_square(img, d["rect"])
+            w, h = sq[2] - sq[0], sq[3] - sq[1]
+            assert abs(w - h) <= 2, "back_%s.pdf: QR at %s is not square (%d x %d px)" % (kind, d["rect"], w, h)
+            assert img.getpixel((sq[0] - 4, sq[1] - 4)) == (255, 255, 255), "back_%s: QR is not on white" % kind
+            colour = tuple(round(v * 255) for v in (d.get("color") or d.get("fill")))
+            ImageDraw.Draw(img).rectangle([sq[0], sq[1], sq[2] - 1, sq[3] - 1], fill=(255, 255, 255))
+            n = _draw_qr(img, LINE_CARD_URLS[region], sq, colour)
+            print("  back_%s: %s QR -> %s (%d modules, %.2f in square)"
+                  % (kind, region, LINE_CARD_URLS[region], n, w / card_render.DPI))
         img.save(os.path.join(OUT, "back_%s.png" % kind), optimize=True)
         card_render.preview(card_render.trim(img)).save(os.path.join(PREVIEW, "%s.png" % kind), optimize=True)
         print("wrote assets/cards/back_%s.png %s and assets/backs/%s.png" % (kind, img.size, kind))

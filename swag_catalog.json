@@ -74,7 +74,7 @@
       "Heather Grey"
     ],
     "sizes": [],
-    "price": 17.89,
+    "price": 18.25,
     "decoration": "embroidery",
     "fulfillment": "printful",
     "printful": {
@@ -105,7 +105,7 @@
       "Heather Grey": "#afafb3"
     },
     "price_by_size": {},
-    "ship_first": 4.49,
+    "ship_first": 4.69,
     "ship_addl": 2.0,
     "gender": "unisex",
     "specs": [
@@ -132,7 +132,7 @@
       "Heather Grey"
     ],
     "sizes": [],
-    "price": 16.5,
+    "price": 17.13,
     "decoration": "embroidery",
     "fulfillment": "printful",
     "printful": {
@@ -167,7 +167,7 @@
       "Heather Grey": "#dfdfd9"
     },
     "price_by_size": {},
-    "ship_first": 4.49,
+    "ship_first": 4.69,
     "ship_addl": 2.0,
     "gender": "unisex",
     "specs": [
@@ -270,7 +270,7 @@
       "2XL",
       "3XL"
     ],
-    "price": 11.69,
+    "price": 11.92,
     "decoration": "print",
     "fulfillment": "printful",
     "printful": {
@@ -306,14 +306,14 @@
       "Red": "#d0071e"
     },
     "price_by_size": {
-      "S": 11.69,
-      "M": 11.69,
-      "L": 11.69,
-      "XL": 11.69,
-      "2XL": 13.69,
-      "3XL": 15.69
+      "S": 11.92,
+      "M": 11.92,
+      "L": 11.92,
+      "XL": 11.92,
+      "2XL": 13.92,
+      "3XL": 15.92
     },
-    "ship_first": 4.75,
+    "ship_first": 4.95,
     "ship_addl": 2.2,
     "gender": "unisex",
     "specs": [
@@ -572,7 +572,7 @@
     "sizes": [
       "3″×3″"
     ],
-    "price": 4.27,
+    "price": 4.36,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -595,7 +595,7 @@
       "print_fill": 0.95
     },
     "price_by_size": {},
-    "ship_first": 4.99,
+    "ship_first": 5.19,
     "ship_addl": 0.07,
     "image": "/asset/products/ev1.png",
     "desc": "These die-cut stickers are made to stick — and stay. Crafted from premium vinyl with a matte finish, they resist scratches, water, and sunlight, making them perfect for decorating laptops, bottles, or outdoor gear. Easy to peel and apply, they’ll add a touch of personality to any surface.",
@@ -618,10 +618,9 @@
       "White"
     ],
     "sizes": [
-      "Regular 12 oz",
       "Slim 12 oz"
     ],
-    "price": 3.42,
+    "price": 3.49,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -644,19 +643,18 @@
       "print_fill": 0.95
     },
     "price_by_size": {},
-    "ship_first": 4.5,
+    "ship_first": 4.69,
     "ship_addl": 0.99,
     "image": "/asset/products/ev2.png",
     "color_hex": {
       "White": "#ffffff"
     },
-    "desc": "Add a personal touch to your sipping sessions! This dual-side can cooler comes in two sizes to fit your regular and slim cans. Crafted from high-grade synthetic rubber, it keeps your drinks cool and your hands warm.\n\nThis product is made on demand. No minimums.",
+    "desc": "Add a personal touch to your sipping sessions! This can cooler fits slim 12 oz cans. Crafted from high-grade synthetic rubber, it keeps your drinks cool and your hands warm.\n\nThis product is made on demand. No minimums.",
     "specs": [
       "Made from neoprene",
       "Waterproof",
-      "Dual-size customization",
       "Ribbed seams",
-      "Regular 5″ × 4″ (12 × 10 cm), or slim 6.5″ × 3.2″ (17 × 8 cm)",
+      "Fits slim 12 oz cans: 6.5″ × 3.2″ (17 × 8 cm)",
       "Spot clean as needed",
       "Blank product sourced from China and printed in the US"
     ],
@@ -674,7 +672,7 @@
     "sizes": [
       "4″×4″"
     ],
-    "price": 3.83,
+    "price": 3.91,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -697,7 +695,7 @@
       "print_fill": 0.95
     },
     "price_by_size": {},
-    "ship_first": 4.5,
+    "ship_first": 4.69,
     "ship_addl": 0.99,
     "image": "/asset/products/ev3.png",
     "color_hex": {
@@ -725,7 +723,7 @@
     "sizes": [
       "20 oz"
     ],
-    "price": 20.35,
+    "price": 20.76,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -751,7 +749,7 @@
       "logo_rotate": true
     },
     "price_by_size": {},
-    "ship_first": 6.49,
+    "ship_first": 6.69,
     "ship_addl": 2.0,
     "image": "/asset/products/ev4.png",
     "color_hex": {
@@ -784,7 +782,7 @@
     "sizes": [
       "20 oz"
     ],
-    "price": 21.37,
+    "price": 21.8,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -809,7 +807,7 @@
       "logo_rotate": true
     },
     "price_by_size": {},
-    "ship_first": 10.49,
+    "ship_first": 10.89,
     "ship_addl": 4.5,
     "image": "/asset/products/ev5.png",
     "color_hex": {
@@ -839,7 +837,7 @@
     "sizes": [
       "17 oz"
     ],
-    "price": 23.91,
+    "price": 24.39,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -864,7 +862,7 @@
       "logo_rotate": true
     },
     "price_by_size": {},
-    "ship_first": 10.49,
+    "ship_first": 10.89,
     "ship_addl": 4.5,
     "image": "/asset/products/ev6.png",
     "color_hex": {
@@ -902,7 +900,7 @@
     "sizes": [
       "5.5″×8.5″"
     ],
-    "price": 13.21,
+    "price": 13.47,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -927,7 +925,7 @@
       "print_fill": 0.8
     },
     "price_by_size": {},
-    "ship_first": 5.5,
+    "ship_first": 5.69,
     "ship_addl": 3.25,
     "image": "/asset/products/ev7.png",
     "color_hex": {
@@ -958,7 +956,7 @@
     "sizes": [
       "8.7\"x7.1\""
     ],
-    "price": 9.13,
+    "price": 9.31,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -981,7 +979,7 @@
       "print_fill": 0.95
     },
     "price_by_size": {},
-    "ship_first": 4.49,
+    "ship_first": 4.69,
     "ship_addl": 2.0,
     "image": "/asset/products/ev8.png",
     "color_hex": {
@@ -1313,7 +1311,7 @@
     "price": 9.13,
     "decoration": "embroidery",
     "fulfillment": "printful",
-    "published": true,
+    "published": false,
     "printful": {
       "decoration": "embroidery",
       "product_id": 516,
@@ -1363,7 +1361,7 @@
     "sizes": [
       "2.25″"
     ],
-    "price": 8.5,
+    "price": 8.67,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -1390,7 +1388,7 @@
       "White": "#ffffff"
     },
     "image": "/asset/products/ev11.png",
-    "ship_first": 4.5,
+    "ship_first": 4.69,
     "ship_addl": 0.99,
     "desc": "Express yourself in a meaningful way with top-quality pin buttons. They’re lightweight, sturdy, and easy to put on. With a scratch and UV-resistant coating and a glossy finish, these pin buttons are made to last. Show off the things you care about and add a pop of personality to your clothing or accessories with vibrant pin buttons.",
     "specs": [
@@ -1414,7 +1412,7 @@
     "sizes": [
       "3.74″×3.74″"
     ],
-    "price": 5.44,
+    "price": 5.55,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -1438,7 +1436,7 @@
     },
     "price_by_size": {},
     "image": "/asset/products/ev12.png",
-    "ship_first": 3.99,
+    "ship_first": 4.09,
     "ship_addl": 0.75,
     "desc": "This cork-back coaster is a perfect match for your favorite mug! Create a homey feel while protecting your coffee table or nightstand from mug stains and moisture. The coaster is waterproof and heat-resistant, designed to last a long time. Buy it for yourself or as a lovely gift for your friends and family.\n\nThe displayed price is for a single item.",
     "specs": [
@@ -1464,7 +1462,7 @@
     "sizes": [
       "2.4″×4″"
     ],
-    "price": 13.2,
+    "price": 13.46,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -1488,7 +1486,7 @@
     },
     "price_by_size": {},
     "image": "/asset/products/ev13.png",
-    "ship_first": 5.99,
+    "ship_first": 6.19,
     "ship_addl": 0.99,
     "desc": "Keep your luggage stylish and secure with these lightweight 100% acrylic tags. Featuring a rear business card slot and a durable, adjustable leather strap, they make travel organized and personal.\n\nCare instructions: Wipe with a damp cloth, air dry or use a soft, non-abrasive cloth.",
     "specs": [
@@ -1511,7 +1509,7 @@
     "sizes": [
       "10″×3″"
     ],
-    "price": 4.03,
+    "price": 4.11,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -1538,7 +1536,7 @@
       "White": "#ffffff"
     },
     "image": "/asset/products/ev14.png",
-    "ship_first": 4.5,
+    "ship_first": 4.69,
     "ship_addl": 0.99,
     "desc": "Add your vibe to your ride with these sleek magnets. These car magnets stick strong and stay sharp—rain or shine. With a matte finish, they’re made to last and swap around as often as your mood changes.",
     "specs": [
@@ -1562,7 +1560,7 @@
     "sizes": [
       "16 oz"
     ],
-    "price": 14.96,
+    "price": 15.26,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -1586,7 +1584,7 @@
     },
     "price_by_size": {},
     "image": "/asset/products/ev15.png",
-    "ship_first": 10.49,
+    "ship_first": 10.89,
     "ship_addl": 4.5,
     "desc": "Enjoy your refreshing drinks in this shaker pint glass! It can hold up to 16 oz and will be a durable, high-quality addition to your glassware collection. What’s more, you can even use it as a mixing glass for cocktail evenings.\n\nDisclaimer: This is a handmade product from natural materials, so the glass may have some tiny imperfections, such as bubbles and dots.",
     "specs": [
@@ -1865,7 +1863,7 @@
       "XL",
       "2XL"
     ],
-    "price": 13.69,
+    "price": 13.96,
     "decoration": "print",
     "fulfillment": "printful",
     "published": true,
@@ -1891,11 +1889,11 @@
       }
     },
     "price_by_size": {
-      "S": 13.69,
-      "M": 13.69,
-      "L": 13.69,
-      "XL": 13.69,
-      "2XL": 15.69
+      "S": 13.96,
+      "M": 13.96,
+      "L": 13.96,
+      "XL": 13.96,
+      "2XL": 15.96
     },
     "color_hex": {
       "Navy": "#161324",
@@ -1904,7 +1902,7 @@
       "White": "#ffffff"
     },
     "image": "/asset/products/ap16.png",
-    "ship_first": 4.75,
+    "ship_first": 4.95,
     "ship_addl": 2.2,
     "gender": "womens",
     "desc": "This just might be the softest and most comfortable women's t-shirt you'll ever own. Combine the relaxed fit and smooth fabric of this tee with jeans to create an effortless every-day outfit, or dress it up with a jacket and dress pants for a business casual look.",
@@ -2207,9 +2205,9 @@
     },
     "image": "/asset/products/ap21.png",
     "desc": "Elevate your performance and style with this classic dad hat from Under Armour®, designed for comfort and durability. The built-in HeatGear® sweatband wicks away moisture, making this hat ideal for hot summers and dynamic workouts.",
-    "price": 24.99,
+    "price": 25.49,
     "price_by_size": {},
-    "ship_first": 4.49,
+    "ship_first": 4.69,
     "ship_addl": 2.0,
     "color_hex": {
       "Black": "#111111",
@@ -2266,9 +2264,9 @@
     },
     "image": "/asset/products/ap22.png",
     "desc": "Versatile, sporty, and built for comfort—this lightweight adidas baseball cap is made from 100% polyester and features advanced CLIMACOOL technology to help keep the wearer cool and dry all day long.",
-    "price": 34.27,
+    "price": 34.96,
     "price_by_size": {},
-    "ship_first": 4.49,
+    "ship_first": 4.69,
     "ship_addl": 2.0,
     "color_hex": {
       "Black / White": "#151515",
@@ -2326,9 +2324,9 @@
     },
     "image": "/asset/products/ev16.png",
     "desc": "Your go-to backpack for work, workouts, and everything in between. Water-resistant with a soft-lined laptop sleeve, expandable storage, and a balanced strap system for all-day comfort.",
-    "price": 61.15,
+    "price": 62.37,
     "price_by_size": {},
-    "ship_first": 10.49,
+    "ship_first": 10.89,
     "ship_addl": 4.5,
     "color_hex": {
       "Black": "#1a1a1a",
@@ -2386,9 +2384,9 @@
     },
     "image": "/asset/products/ev17.png",
     "desc": "Stay hydrated in style with this flip straw water bottle, made from 50% recycled plastic. Resistant to stains, shattering, and odors, it keeps your drinks fresh, while the leak-proof cover and bite valve prevent spills. This extra-large bottle is ideal for extended gym, work, or study sessions!",
-    "price": 26.83,
+    "price": 27.37,
     "price_by_size": {},
-    "ship_first": 8.99,
+    "ship_first": 9.29,
     "ship_addl": 2.75,
     "color_hex": {
       "Charcoal": "#7d7d7d",
@@ -2449,9 +2447,9 @@
     },
     "image": "/asset/products/ev18.png",
     "desc": "Stay refreshed on the go with our copper vacuum-insulated bottle, designed to keep your drinks at the perfect temperature while preventing condensation. Its durable stainless steel construction with a powder-coat finish is scratch and fade-resistant, while the spill-proof design and wide opening make it practical for everyday use. Lightweight and easy to carry, this bottle is perfect for work, travel, or outdoor activities - design your own or start selling it today!\n\nThis product is made on demand. No minimums.",
-    "price": 25.62,
+    "price": 26.13,
     "price_by_size": {},
-    "ship_first": 10.49,
+    "ship_first": 10.89,
     "ship_addl": 4.5,
     "color_hex": {
       "Black": "#0b0b0b",

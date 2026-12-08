@@ -135,7 +135,7 @@ config.PRINTFUL_ENABLED = True
 SHIP = {"firstName": "J", "lastName": "T", "addressLine1": "1501 42nd St", "addressLine2": "Suite 200",
         "city": "West Des Moines", "state": "IA", "postCode": "50266", "country": "US",
         "email": "j@x.com", "phone": "5155551234"}
-CTX = {"purpose": "Customer visit", "recipient": "", "justification": "why"}
+CTX = {"purpose": "Sales \u2013 Customer visit / gift", "recipient": "", "justification": "why"}
 POLO = {"type": "swag", "id": "mm1014", "color": "Night Navy", "size": "2XL", "qty": 2, "logo": "white"}
 STICKER = {"type": "swag", "id": "ev1", "color": app.SWAG_BY_ID["ev1"]["colors"][0],
            "size": (app.SWAG_BY_ID["ev1"].get("sizes") or [""])[0], "qty": 1,

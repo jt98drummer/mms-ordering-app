@@ -42,7 +42,7 @@ def check(label, got, want):
 SHIP = {"firstName": "J", "lastName": "T", "addressLine1": "1501 42nd St",
         "city": "West Des Moines", "state": "IA", "postCode": "50266",
         "country": "US", "email": "j@x.com", "phone": "5155551234"}
-CTX = {"purpose": "Customer visit", "recipient": "ACME", "justification": "why"}
+CTX = {"purpose": "Sales \u2013 Customer visit / gift", "recipient": "ACME", "justification": "why"}
 CARD = {"type": "card", "name": "Jane Doe", "title": "AE", "email": "j@x", "phone": "5", "qty": 250}
 DOC = {"type": "doc", "id": "doc1", "qty": 25}
 TEE = {"type": "swag", "id": "ap3", "color": "Navy", "size": "L", "qty": 1, "logo": "white"}
@@ -393,7 +393,7 @@ check("a vendor discount is passed on to the employee",
 # The vendor can't give the full cost (incl. tax): refuse BEFORE anything is placed.
 ESTV["v"] = (500, {"error": "boom"})
 n_pl, n_s = len(PLACED), len(SESS)
-st, j = co([CARD, DOC, TEE], payment="personal")
+st, j = co([TEE], payment="personal")
 check("no full quote from the vendor -> refused before ANYTHING is ordered or charged",
       (st, len(PLACED) - n_pl, len(SESS) - n_s), (502, 0, 0))
 ESTV["v"] = (200, {"code": 200, "result": {"costs": EST["tee2"]}})
@@ -414,7 +414,7 @@ PF_CALLS = []
 config.PRINTFUL_MODE, config.PRINTFUL_API_KEY = "live", (_key or "test-key")
 printful.create_order = lambda *a, **k: PF_CALLS.append(a) or (200, {})
 n_pl = len(PLACED)
-st, j = co([CARD, DOC, TEE], payment="personal")
+st, j = co([TEE], payment="personal")
 check("vendor LIVE but no Stripe -> refused before anything is ordered",
       (st, len(PLACED) - n_pl, PF_CALLS), (400, 0, []))
 check("...and the cart hides 'My own card'", "PERSONAL='off'" in c.get("/cart").get_data(as_text=True), True)

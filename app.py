@@ -21,7 +21,7 @@ for d in (config.FILES_DIR, config.OUTBOX_DIR, config.PENDING_DIR,
           config.PRINT_DIR, config.ORDERS_DIR):
     os.makedirs(d, exist_ok=True)
 ORDER_LOG = config.ORDER_LOG          # on the persistent disk — survives redeploys
-SWAG = json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json")))
+SWAG = json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json"), encoding="utf-8"))
 SWAG_BY_ID = {s["id"]: s for s in SWAG}
 # precompute the per-colour logo choices, colour chips, and the pre-rendered
 # colour x logo mockup image map so the product page can preview any combination.
@@ -128,8 +128,47 @@ def _recipient(d):
         "email": d.get("email", ""), "phone": d.get("phone", ""),
     }, nm
 
-def _ctx_ok(c):
-    return bool((c.get("purpose") or "").strip() and (c.get("justification") or "").strip())
+# Order purposes (managers' meeting 2026-12, list picked by Jayce 2026-12-07). Accounting
+# codes every "Sales" purpose to Advertising and Personal use to Employee Relations; the
+# purpose is printed on the receipt, so no GL codes are needed.
+PERSONAL_USE = "Personal use"
+PURPOSES = ["Sales – Customer visit / gift", "Sales – Trade show / event",
+            "Sales – Literature & business cards", "New hire onboarding", PERSONAL_USE]
+COMPANY_PURPOSES = [x for x in PURPOSES if x != PERSONAL_USE]
+PAYMENTS = ("company", "anniversary", "personal")
+PERSONAL_PAYMENTS = ("anniversary", "personal")          # the employee's own purchase
+PERSONAL_JUSTIFICATION = {"anniversary": "Paid from the employee's work-anniversary credit",
+                          "personal": "Paid with the employee's own card (not reimbursable)"}
+SEPARATE_ORDERS = ("Business cards and documents are company orders, so they can't go on your anniversary "
+                   "credit or your own card. Place your swag as one order, then the cards and documents "
+                   "as another on the company card.")
+
+
+def _order_context(ctx, payment, has_print):
+    """The purpose decides how an order can be paid, and the payment decides the purpose:
+      anniversary credit / own card -> always "Personal use", swag only (cards and
+          documents are a separate company order), and no reason needed (accounting
+          doesn't need one for these; it's filled in for them)
+      company card -> one of the company purposes, never Personal use, plus a justification
+    Returns (ctx, error)."""
+    ctx = ctx if isinstance(ctx, dict) else {}
+    recipient = str(ctx.get("recipient") or "").strip()[:200]
+    if payment in PERSONAL_PAYMENTS:
+        if has_print:
+            return None, SEPARATE_ORDERS
+        # (the For whom / event box is hidden for these, so nothing typed there earlier is kept)
+        return {"purpose": PERSONAL_USE, "recipient": "",
+                "justification": PERSONAL_JUSTIFICATION[payment]}, None
+    purpose = str(ctx.get("purpose") or "").strip()
+    if purpose == PERSONAL_USE:
+        return None, ("Personal use can't go on the company card. Pay for it with your anniversary credit "
+                      "or your own card instead.")
+    if purpose not in COMPANY_PURPOSES:
+        return None, "Please choose a purpose from the list."
+    justification = str(ctx.get("justification") or "").strip()[:1000]
+    if not justification:
+        return None, "Please fill in the purpose and the justification."
+    return {"purpose": purpose, "recipient": recipient, "justification": justification}, None
 
 def _mk_order(store, oid, u, payment, qty, lines, ctx, ship, ship_name, status, total="-", approver=""):
     pay_label = {"company": "Company card (MMS)",
@@ -188,9 +227,10 @@ def _alert_ops(o, what, detail, placed=False):
              o.get("store"), o.get("payment_label", "-"), o.get("total", "-"), o.get("ship_summary", "-"),
              (str(detail) or "-")[:3000].replace("<", "&lt;")))
     try:
-        graph.send_mail(subj, html, [config.OPS_EMAIL])
-    except Exception:
+        return graph.send_mail(subj, html, [config.OPS_EMAIL])
+    except Exception as e:
         app.logger.exception("could not send ops alert for %s", o.get("oid"))
+        return False, str(e)
 
 def _receipt_html(o):
     rows = "".join(
@@ -1021,7 +1061,7 @@ def swag_product(pid):
 @app.route("/cart")
 @auth.login_required
 def cart():
-    return render_template("cart.html", show_cart=True)
+    return render_template("cart.html", show_cart=True, purposes=PURPOSES, personal_use=PERSONAL_USE)
 
 
 # ---------------- public files (Gelato fetches these; keep unauthenticated) ----------------
@@ -1091,7 +1131,7 @@ def health():
     except Exception:
         app.logger.exception("could not start the Printify sweep")
     return jsonify(ok=True, mode=config.GELATO_MODE, base=config.PUBLIC_BASE_URL,
-                   auth=config.AUTH_ENABLED)
+                   auth=config.AUTH_ENABLED, email_test_mode=bool(config.MAIL_REDIRECT_TO))
 
 
 # ---------------- checkout: BUSINESS CARDS (company card only) ----------------
@@ -1385,28 +1425,28 @@ def checkout_all():
                  budget, otherwise the SWAG HALF alone goes for approval
       manager  : everything places now
 
-    `payment: "personal"` applies to the SWAG lines only — cards and documents
-    are always company card — so a mixed cart can split payment.
+    `payment` is "company", "anniversary" or "personal". The last two are the
+    employee's own purchase: swag only, purpose "Personal use" (see
+    _order_context). Cards and documents are always a company-card order of
+    their own, so personal and company purchases never share an order.
     """
     u = auth.current_user()
     role = u.get("role", config.DEFAULT_ROLE)
     body = request.get_json(force=True)
-    ctx = body.get("context", {})
-    if (body.get("payment") == "anniversary" and not _ctx_ok(ctx)
-            and not any(i.get("type") in ("card", "doc") for i in (body.get("items") or []))):
-        # A swag-only order on the anniversary credit is a gift to themselves:
-        # the reason IS the anniversary, so don't make them type one.
-        ctx = {"purpose": "Work anniversary gift", "recipient": (ctx or {}).get("recipient", ""),
-               "justification": "Paid from the employee's work-anniversary credit"}
-    if not _ctx_ok(ctx):
-        return jsonify(ok=False, error="Please fill in the purpose and the justification."), 400
-    ship, nm = _recipient(body.get("ship", {}))
-    if not ship["addressLine1"] or not ship["city"]:
-        return jsonify(ok=False, error="Please add at least a shipping address line 1 and city."), 400
-    payment = body.get("payment", "company")
+    payment = body.get("payment") or "company"
+    if payment not in PAYMENTS:
+        return jsonify(ok=False, error="Please choose how to pay."), 400
     print_lines, swag_items, err = _split_cart(body.get("items") or [], role)
     if err:
         return jsonify(ok=False, error=err), 400
+    if not swag_items:
+        payment = "company"                     # cards and documents are always on the company card
+    ctx, err = _order_context(body.get("context"), payment, bool(print_lines))
+    if err:
+        return jsonify(ok=False, error=err), 400
+    ship, nm = _recipient(body.get("ship", {}))
+    if not ship["addressLine1"] or not ship["city"]:
+        return jsonify(ok=False, error="Please add at least a shipping address line 1 and city."), 400
     if payment == "personal" and swag_items and not body.get("ack_not_reimbursable"):
         return jsonify(ok=False,
                        error="Please acknowledge that personal-card swag is NOT reimbursable."), 400
@@ -1793,6 +1833,12 @@ def approve(oid, sig):
     return _approval_page("Approved", "%s<br>Receipt sent to accounting." % listing, "#2f7a34")
 
 
+def _send_rejection(email, what, ids):
+    return graph.send_mail("[MMS Order] Your order %s was not approved" % ids,
+                           "<p>Your %s order (%s) was not approved. Please reach out to your manager for details.</p>"
+                           % (what, ids), [email])
+
+
 @app.route("/reject/<oid>/<sig>")
 def reject(oid, sig):
     if not hmac.compare_digest(sig, _sig(oid)):
@@ -1816,9 +1862,7 @@ def reject(oid, sig):
         _save_pending(rec)
     ids = ", ".join(m["oid"] for m in rejected) or oid
     what = " + ".join(m["store"] for m in rejected) or "order"
-    graph.send_mail("[MMS Order] Your order %s was not approved" % ids,
-                    "<p>Your %s order (%s) was not approved. Please reach out to your manager for details.</p>"
-                    % (what, ids), [rec.get("orderer_email", "")])
+    _send_rejection(rec.get("orderer_email", ""), what, ids)
     return _approval_page("Rejected", "Order %s was rejected. The requester has been notified." % ids, "#c8102e")
 
 
@@ -1937,6 +1981,96 @@ def admin_anniversaries():
                        "reminder_days": config.ANNIV_REMINDER_DAYS, "timezone": config.LOCAL_TZ,
                        "emails": "on" if config.ANNIV_EMAILS else "off"}
     return jsonify(res)
+
+
+MAIL_SAMPLES = [
+    ("receipt_company", "Accounting receipt: company card (cards + documents + swag in one checkout)"),
+    ("approval_request", "Manager approval request (with Approve / Reject buttons)"),
+    ("rejection", "Order not approved, to the orderer"),
+    ("receipt_anniversary", "Accounting receipt: anniversary-credit order"),
+    ("receipt_personal", "Employee receipt: own-card order (not reimbursable)"),
+    ("ops_alert", "Alert to you when a vendor rejects an order"),
+    ("anniversary_open", "Happy work anniversary credit email"),
+    ("anniversary_reminder", "Anniversary credit expires soon reminder"),
+]
+
+
+@app.route("/admin/mailtest")
+def admin_mailtest():
+    """Token-gated email check (Jayce 2026-12-07): &send=1 sends ONE sample of every
+    email the app sends, built by the real templates with made-up order data, so you
+    can confirm each kind arrives. It only runs while email test mode is on
+    (MAIL_REDIRECT_TO), so no sample can ever reach a real person. The samples'
+    Approve / Reject buttons open "order not found": there is no real order."""
+    if request.args.get("token") != os.environ.get("ADMIN_TOKEN", "mms-discover"):
+        abort(403)
+    listing = [{"key": k, "email": d} for k, d in MAIL_SAMPLES]
+    if not config.MAIL_REDIRECT_TO:
+        return jsonify(ok=False, sent=False, would_send=listing,
+                       error="Email test mode is off. Set MAIL_REDIRECT_TO in Render (e.g. to the "
+                             "marketing mailbox) first: samples are only sent while every email is redirected.")
+    if request.args.get("send") != "1":
+        return jsonify(ok=True, sent=False, redirect_to=config.MAIL_REDIRECT_TO, mail_mode=config.MAIL_MODE,
+                       sender=config.MAIL_SENDER, would_send=listing, how="add &send=1 to send them")
+    u = {"name": "Sample Employee", "email": "sample.employee@mmsinconline.com", "role": config.ROLE_EMPLOYEE}
+    ship, nm = _recipient({"firstName": "Sample", "lastName": "Employee", "addressLine1": "123 Main St",
+                           "city": "Des Moines", "state": "IA", "postCode": "50309", "country": "US"})
+    ctx = {"purpose": PURPOSES[0], "recipient": "ACME plant visit (sample)",
+           "justification": "Sample order made by the email test. Nothing was ordered."}
+    mine = {"purpose": PERSONAL_USE, "recipient": "", "justification": PERSONAL_JUSTIFICATION}
+    tee = {"id": "ap3", "name": "Bella + Canvas Unisex Staple T-Shirt", "color": "Navy", "size": "L",
+           "qty": 2, "price": 11.69, "logo": "white"}
+
+    def print_order(status):
+        o = _mk_order("Business Cards & Documents", "PRNT-SAMPLE", u, "company", 125,
+                      [{"desc": "Business cards - Sample Employee", "qty": 100, "line": "-"},
+                       {"desc": "MMS IA-NE-IL LINE LIST", "qty": 25, "line": "-"},
+                       {"desc": "Printing", "qty": "", "line": "$48.10"},
+                       {"desc": "Shipping - Standard (UPS)", "qty": "", "line": "$11.76"}],
+                      ctx, ship, nm, status=status, total="$59.86")
+        o["print_lines"] = [{"kind": "card"}]
+        o["_total_usd"] = 59.86
+        return o
+
+    def swag_order(status, payment="company", c=None, oid="SWAG-SAMPLE"):
+        o = _mk_order("Swag & Apparel", oid, u, payment, 2,
+                      [{"desc": "Bella + Canvas Unisex Staple T-Shirt (Navy/L, MMS logo white)", "qty": 2,
+                        "line": "$23.38"},
+                       {"desc": "Shipping (estimated)", "qty": "", "line": "$5.49"}],
+                      c or ctx, ship, nm, status=status, total="$28.87")
+        o["items"] = [tee]
+        o["_total_usd"] = 28.87
+        return o
+
+    out = {}
+
+    def note(key, res):
+        sent, detail = res if isinstance(res, tuple) else (bool(res), "")
+        out[key] = {"sent": bool(sent), "detail": "" if sent else str(detail)}
+
+    note("receipt_company", _send_receipts([print_order("placed"), swag_order("placed")]))
+    note("approval_request", _notify_approver([print_order("pending"), swag_order("pending")],
+                                              "sample.manager@mmsinconline.com", "APRV-SAMPLE"))
+    note("rejection", _send_rejection(u["email"], "Business Cards & Documents + Swag & Apparel",
+                                      "PRNT-SAMPLE, SWAG-SAMPLE"))
+    a = swag_order("placed", "anniversary", mine, "SWAG-SAMPLE-A")
+    a["anniv"] = {"key": "2026-12-01", "used": 23.38, "remaining": 51.62, "last_day_h": "Dec 31, 2026", "years": 5}
+    note("receipt_anniversary", _send_receipts([a]))
+    p = swag_order("placed", "personal", mine, "SWAG-SAMPLE-P")
+    p["charge"] = {"items": 23.38, "shipping": 5.49, "tax": 1.73, "card_fee": 1.17, "total": 31.77}
+    p["lines"] = _personal_lines(p["lines"], p["charge"])
+    p["total"] = "$31.77"
+    note("receipt_personal", _send_receipts([p]))
+    note("ops_alert", _alert_ops(swag_order("failed", oid="SWAG-SAMPLE-X"), "the swag vendor",
+                                 "SAMPLE ALERT from the email test. Nothing happened; this is what a "
+                                 "failed-order alert looks like."))
+    st = {"remaining": config.ANNIV_CREDIT_USD, "years": 5, "last_day_h": "Dec 31, 2026", "days_left": 7}
+    for kind, key in (("start", "anniversary_open"), ("reminder", "anniversary_reminder")):
+        subj, html = anniversary.email_for(kind, u["name"], st)
+        note(key, graph.send_mail(subj, html, [u["email"]]))
+    return jsonify(ok=all(v["sent"] for v in out.values()), redirect_to=config.MAIL_REDIRECT_TO,
+                   sender=config.MAIL_SENDER, results=out,
+                   check="Each of these should now be in %s, subject starting [TEST]." % config.MAIL_REDIRECT_TO)
 
 
 @app.route("/setanniv/<d>")

@@ -58,13 +58,10 @@ def ink_box(img, box):
     return ImageChops.invert(img.crop(box).convert("L")).point(lambda v: 255 if v > 40 else 0).getbbox()
 
 
-# What each back's QR codes open (left to right).
-LINE_CARDS = {
-    "south": ["https://vqr.vc/oPwRbjMjk"],
-    "north": ["https://www.mmsinconline.com/_files/ugd/0d9581_82b16377e9ae474bbce84e7a7eb3a425.pdf"],
-    "both": ["https://www.mmsinconline.com/_files/ugd/0d9581_672db5227c5440dba336579f4b283730.pdf",
-             "https://www.mmsinconline.com/_files/ugd/0d9581_82b16377e9ae474bbce84e7a7eb3a425.pdf"],
-}
+# What each back's QR codes open (left to right): the Dec 2026 line cards on the website.
+IA_NE = "https://www.mmsinconline.com/_files/ugd/0d9581_c6d0a4f419d64dd4ab992dc5f377885c.pdf"
+MN_WI = "https://www.mmsinconline.com/_files/ugd/0d9581_2703168fdcbe40d39872285df1ae71ed.pdf"
+LINE_CARDS = {"south": [IA_NE], "north": [MN_WI], "both": [IA_NE, MN_WI]}
 
 print("\n=== MARKETING'S DESIGN ===")
 SRC = os.path.join(HERE, "assets", "cards", "source")

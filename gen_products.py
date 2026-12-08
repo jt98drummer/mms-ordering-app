@@ -365,7 +365,7 @@ def update_catalog(items):
     for it in items:
         it["image"] = "/asset/products/%s.png" % it["id"]
     with open(CATALOG, "w", encoding="utf-8") as f:
-        json.dump(items, f, indent=2)
+        json.dump(items, f, indent=2, ensure_ascii=False)
         f.write("\n")
     print("catalog: wrote image field for %d items" % len(items))
 

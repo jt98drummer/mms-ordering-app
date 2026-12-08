@@ -42,11 +42,27 @@ def _save_outbox(subject, html, to, cc=None):
     return fn
 
 
+def redirect(subject, html, to, cc, bcc):
+    """MAIL_REDIRECT_TO (testing): send ONLY to that address, and say at the top of
+    the email who it would have gone to. Returns (subject, html, to, cc, bcc)."""
+    target = config.MAIL_REDIRECT_TO
+    if not target:
+        return subject, html, to, cc, bcc
+    who = "".join("<div><b>%s:</b> %s</div>" % (k, ", ".join(v).replace("<", "&lt;"))
+                  for k, v in (("To", to), ("CC", cc), ("BCC", bcc)) if v) or "<div>(no one)</div>"
+    box = ('<div style="font-family:Arial,sans-serif;max-width:640px;background:#fff8db;border:1px solid #e8cf6a;'
+           'color:#5c4a00;padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:13px">'
+           '<b>TEST COPY.</b> Email test mode is on (MAIL_REDIRECT_TO), so this came only to %s. '
+           'Normally it would have gone to:%s</div>' % (target, who))
+    return "[TEST] " + subject, box + html, [target], [], []
+
+
 def send_mail(subject, html, to, cc=None, bcc=None, sender=None):
     """Returns (sent: bool, detail). Falls back to outbox file when Graph unavailable."""
     to = [t for t in (to or []) if t]
     cc = [c for c in (cc or []) if c]
     bcc = [b for b in (bcc or []) if b]
+    subject, html, to, cc, bcc = redirect(subject, html, to, cc, bcc)
     sender = sender or config.MAIL_SENDER
     tok = _app_token() if config.MAIL_MODE in ("auto", "send") else None
     if not tok:
