@@ -4,7 +4,7 @@ Microsoft Graph helpers (app-only / client-credentials):
   - get_manager_email(): resolve a user's manager (needs application User.Read.All)
 When Graph is unavailable, emails are written to files/outbox/ so nothing is lost.
 """
-import os, json, time, datetime
+import os, json, time, datetime, base64
 import config
 
 try:
@@ -31,14 +31,24 @@ def _app_token():
     return None
 
 
-def _save_outbox(subject, html, to, cc=None):
+def with_data_uris(html, images):
+    """The email with its inline (cid:) pictures written into the HTML itself, so a
+    saved copy or a browser preview shows them. (Sent emails keep cid: attachments:
+    Outlook won't show data: pictures.)"""
+    for im in images or []:
+        html = html.replace("cid:" + im["cid"], "data:%s;base64,%s"
+                            % (im["type"], base64.b64encode(im["bytes"]).decode("ascii")))
+    return html
+
+
+def _save_outbox(subject, html, to, cc=None, images=None):
     os.makedirs(config.OUTBOX_DIR, exist_ok=True)
     fn = os.path.join(config.OUTBOX_DIR,
                       "%s-%04d.html" % (datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
                                         abs(hash(subject)) % 10000))
-    with open(fn, "w") as f:
+    with open(fn, "w", encoding="utf-8") as f:
         f.write("<!-- TO: %s | CC: %s -->\n<!-- SUBJECT: %s -->\n%s"
-                % (", ".join(to), ", ".join(cc or []), subject, html))
+                % (", ".join(to), ", ".join(cc or []), subject, with_data_uris(html, images)))
     return fn
 
 
@@ -57,8 +67,10 @@ def redirect(subject, html, to, cc, bcc):
     return "[TEST] " + subject, box + html, [target], [], []
 
 
-def send_mail(subject, html, to, cc=None, bcc=None, sender=None):
-    """Returns (sent: bool, detail). Falls back to outbox file when Graph unavailable."""
+def send_mail(subject, html, to, cc=None, bcc=None, sender=None, images=None):
+    """Returns (sent: bool, detail). Falls back to outbox file when Graph unavailable.
+    images: the email's inline pictures, [{"cid", "name", "type", "bytes"}] (see
+    mail_design.Mail), referenced in the HTML as src="cid:<cid>"."""
     to = [t for t in (to or []) if t]
     cc = [c for c in (cc or []) if c]
     bcc = [b for b in (bcc or []) if b]
@@ -66,7 +78,7 @@ def send_mail(subject, html, to, cc=None, bcc=None, sender=None):
     sender = sender or config.MAIL_SENDER
     tok = _app_token() if config.MAIL_MODE in ("auto", "send") else None
     if not tok:
-        return False, _save_outbox(subject, html, to, cc)
+        return False, _save_outbox(subject, html, to, cc, images)
     payload = {"message": {
         "subject": subject,
         "body": {"contentType": "HTML", "content": html},
@@ -74,6 +86,11 @@ def send_mail(subject, html, to, cc=None, bcc=None, sender=None):
         "ccRecipients": [{"emailAddress": {"address": a}} for a in cc],
         "bccRecipients": [{"emailAddress": {"address": a}} for a in bcc],
     }, "saveToSentItems": True}
+    if images:
+        payload["message"]["attachments"] = [{
+            "@odata.type": "#microsoft.graph.fileAttachment", "name": im["name"],
+            "contentType": im["type"], "contentBytes": base64.b64encode(im["bytes"]).decode("ascii"),
+            "isInline": True, "contentId": im["cid"]} for im in images]
     try:
         r = requests.post("%s/users/%s/sendMail" % (config.GRAPH_BASE, sender),
                           headers={"Authorization": "Bearer " + tok,
@@ -81,9 +98,9 @@ def send_mail(subject, html, to, cc=None, bcc=None, sender=None):
                           data=json.dumps(payload), timeout=30)
         if r.status_code in (200, 202):
             return True, "sent"
-        return False, _save_outbox("%s [graph %s]" % (subject, r.status_code), html, to, cc)
+        return False, _save_outbox("%s [graph %s]" % (subject, r.status_code), html, to, cc, images)
     except Exception as e:
-        return False, _save_outbox("%s [err %s]" % (subject, e), html, to, cc)
+        return False, _save_outbox("%s [err %s]" % (subject, e), html, to, cc, images)
 
 
 def get_manager_email(user):

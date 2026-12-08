@@ -13,7 +13,8 @@ from flask import (Flask, render_template, request, jsonify, send_from_directory
                    abort, Response, redirect, session)
 import config, gelato, printful, catalog, card_render, auth, graph, stripe_pay, branding, budget, popularity
 import anniversary, printify
-from card_engine import generate_card_pdf
+from card_engine import generate_card_pdf, pick_back
+import mail_design as md
 
 app = Flask(__name__)
 app.secret_key = config.SECRET_KEY
@@ -204,66 +205,175 @@ def _vendor_ok(status, result):
     return status in (200, 201) and isinstance(result, dict) and "error" not in result
 
 
+# ---------------- emails (the look lives in mail_design.py) ----------------
+# Jayce, 2026-12-08: every email is built to be read at a glance: a chip saying what
+# it is, a headline with the number that matters, short facts, then the products
+# with pictures (the exact colour + logo ordered; business cards as they'll print).
+_ROLE_NAMES = {config.ROLE_EMPLOYEE: "Employee", config.ROLE_FSE: "FSE", config.ROLE_MANAGER: "Manager"}
+_BACK_NAMES = {"south": "IA / NE / Western IL line card", "north": "MN / WI / Dakotas line card",
+               "both": "Both line cards"}
+
+
+def _send(msg):
+    """Send an email built by one of the *_message() functions."""
+    return graph.send_mail(msg["subject"], msg["html"], msg["to"], cc=msg.get("cc"), bcc=msg.get("bcc"),
+                           images=msg.get("images"))
+
+
+def _asset_path(url):
+    """/asset/... URL -> the file on disk ('' for anything else)."""
+    if url and url.startswith("/asset/"):
+        return os.path.join(config.ASSET_DIR, *url[len("/asset/"):].split("/"))
+    return ""
+
+
+def _mailto(addr, subject=""):
+    if not addr:
+        return ""
+    return '<a href="mailto:%s%s" style="color:%s">%s</a>' % (
+        md.esc(addr), ("?subject=" + md.esc(subject.replace(" ", "%20"))) if subject else "", md.NAVY, md.esc(addr))
+
+
+def _when(oid):
+    """'Dec 8, 2026 at 3:27 PM' from an order id (they carry the time they were made)."""
+    m = re.search(r"-(\d{8})-(\d{6})", oid or "")
+    if not m:
+        return ""
+    t = datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
+    return "%s %d, %d at %d:%02d %s" % (t.strftime("%b"), t.day, t.year, (t.hour % 12) or 12, t.minute,
+                                        "AM" if t.hour < 12 else "PM")
+
+
+def _card_front(emp, width):
+    return card_render.render_front(emp, width=width)
+
+
+def _order_items(m, o):
+    """An order's products as picture rows: business cards (the person's real card),
+    documents (their first page), swag (the exact colour + logo ordered)."""
+    rows = []
+    for l in o.get("print_lines") or []:
+        if l.get("kind") == "card":
+            emp = l.get("emp") or {}
+            pic = m.picture("card-%s" % emp.get("name"),
+                            lambda e=emp: md.jpeg_box(_card_front(e, 420), 144, 144))
+            rows.append({"img": pic, "name": "Business cards: %s" % md.esc(emp.get("name")),
+                         "detail": " &middot; ".join(md.esc(x) for x in (
+                             emp.get("title"), "Back: %s" % _BACK_NAMES[pick_back(emp)]) if x),
+                         "qty": "%s cards" % l.get("qty")})
+        elif l.get("kind") == "doc":
+            d = catalog.by_id(l.get("id")) or {}
+            path = os.path.join(config.BASE_DIR, "static", "thumbs", d.get("thumb") or "-")
+            rows.append({"img": m.picture("doc-%s" % l.get("id"), lambda p=path: md.box_from_file(p, 144, 144)),
+                         "name": md.esc(d.get("title") or l.get("title")),
+                         "detail": " &middot; ".join(x for x in (md.esc(d.get("division")), "8.5 &times; 11 in") if x),
+                         "qty": "%s copies" % l.get("qty")})
+    paid_exact = o.get("payment") == "personal"            # their receipt shows the card charge instead
+    for i in o.get("items") or []:
+        prod = SWAG_BY_ID.get(i.get("id")) or {}
+        url = ((prod.get("img_variants") or {}).get(i.get("color")) or {}).get(i.get("logo")) or prod.get("image")
+        path = _asset_path(url)
+        q = int(i.get("qty") or 1)
+        rows.append({
+            "img": m.picture("swag-%s-%s-%s" % (i.get("id"), i.get("color"), i.get("logo")),
+                             lambda p=path: md.box_from_file(p, 144, 144)),
+            "name": md.esc(i.get("name") or prod.get("name")),
+            "detail": " &middot; ".join(md.esc(x) for x in (
+                i.get("color"), ("Size %s" % i["size"]) if i.get("size") else "",
+                ("Logo: %s" % branding.label(i["logo"])) if i.get("logo") else "") if x),
+            "qty": "Qty %d" % q,
+            "amount": "" if paid_exact else _money(float(i.get("price") or 0) * q),
+            "amount_note": "" if paid_exact or q == 1 else "%s each" % _money(i.get("price"))})
+    if not rows:                                           # no product data: the order's own lines
+        rows = [{"name": md.esc(l.get("desc")),
+                 "qty": "Qty %s" % l["qty"] if l.get("qty") not in ("", None) else "",
+                 "amount": l.get("line") if l.get("line") not in ("", "-", None) else ""}
+                for l in o.get("lines") or [] if l.get("qty") not in ("", None)]
+    return rows
+
+
+def _order_block(m, o, title=None):
+    """One order in an email: its heading, products with pictures, costs and total."""
+    paid = o.get("payment") == "personal" and o.get("charge")
+    costs = [(md.esc(l.get("desc")), md.esc(l.get("line") or ""))
+             for l in o.get("lines") or [] if l.get("qty") in ("", None)]
+    return [md.heading(md.esc(title or o["store"]), "Order %s &middot; %s" % (md.esc(o["oid"]), _vendor_of(o))),
+            md.items(_order_items(m, o)),
+            md.costs(costs, "Charged to your card" if paid else "Order total", md.esc(o.get("total", "-")))]
+
+
+def _card_previews(m, orders):
+    """Each business card on the order, front and back, as it will print."""
+    out = []
+    for o in orders:
+        for l in o.get("print_lines") or []:
+            if l.get("kind") != "card":
+                continue
+            emp, kind = l.get("emp") or {}, pick_back(l.get("emp") or {})
+            front = m.picture("card-front-%s" % emp.get("name"),
+                              lambda e=emp: md.jpeg_width(_card_front(e, 528), 528))
+            back = m.picture("card-back-%s" % kind, lambda k=kind: md.jpeg_width(
+                card_render.preview(card_render.trim(card_render.back_art(k)), 528), 528))
+            out += [md.heading("Business card: %s" % md.esc(emp.get("name")), "exactly as it will print"),
+                    md.pictures([(front, "Business card front", "Front"),
+                                 (back, "Business card back", "Back: %s" % _BACK_NAMES[kind])])]
+    return out
+
+
+def _total_of(orders):
+    """The orders' total, as text."""
+    if len(orders) == 1:
+        return orders[0].get("total", "-")
+    if all(o.get("_total_usd") for o in orders):
+        return _money(sum(float(o["_total_usd"]) for o in orders))
+    return "see each order"
+
+
+def _stores_text(orders):
+    names = [o["store"] for o in orders]
+    return " and ".join(names) if len(names) < 3 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def _alert_ops(o, what, detail, placed=False):
     """Something needs a human NOW, so it never fails silently.
     placed=False: a vendor rejected the order — nothing was produced or charged.
     placed=True : the order went through, but its money needs a hand (refund /
                   shortfall on a personal-card order) — `what` says exactly what."""
-    if placed:
-        head, intro = ("Order %s needs attention" % o.get("oid"),
-                       "This order WAS placed. Action needed: %s." % what)
-        subj = "[MMS ALERT] Order %s needs attention: %s" % (o.get("oid"), what)
-    else:
-        head, intro = ("Order %s was NOT placed" % o.get("oid"),
-                       "%s rejected this order, so nothing was produced or charged. "
-                       "The orderer was told it failed." % what)
-        subj = "[MMS ALERT] Order %s failed at %s" % (o.get("oid"), what)
-    html = ("""<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px">
-<h2 style="color:#c8102e;margin:0 0 6px">%s</h2>
-<p>%s</p>
-<p><b>Ordered by:</b> %s &lt;%s&gt; (%s)<br><b>Store:</b> %s<br><b>Payment:</b> %s<br><b>Total:</b> %s<br><b>Ship to:</b> %s</p>
-<p><b>Details:</b></p><pre style="white-space:pre-wrap;background:#f7f7f7;padding:10px;border-radius:6px;font-size:12px">%s</pre>
-</div>""" % (head, intro, o.get("orderer"), o.get("orderer_email"), o.get("role"),
-             o.get("store"), o.get("payment_label", "-"), o.get("total", "-"), o.get("ship_summary", "-"),
-             (str(detail) or "-")[:3000].replace("<", "&lt;")))
     try:
-        return graph.send_mail(subj, html, [config.OPS_EMAIL])
+        return _send(_ops_message(o, what, detail, placed))
     except Exception as e:
         app.logger.exception("could not send ops alert for %s", o.get("oid"))
         return False, str(e)
 
-def _receipt_html(o):
-    rows = "".join(
-        "<tr><td style='padding:5px 10px;border-bottom:1px solid #eee'>%s</td>"
-        "<td style='padding:5px 10px;border-bottom:1px solid #eee;text-align:center'>%s</td>"
-        "<td style='padding:5px 10px;border-bottom:1px solid #eee;text-align:right'>%s</td></tr>"
-        % (i["desc"], i["qty"], i.get("line", "-")) for i in o["lines"])
-    appr = ("<tr><td style='padding:5px 10px;color:#6b7884'>Approved by</td>"
-            "<td style='padding:5px 10px' colspan='2'>%s</td></tr>" % o["approver"]) if o.get("approver") else ""
-    # A personal-card order shows the EXACT amounts the employee paid (vendor's
-    # charge + card fee), not estimates.
-    paid = o.get("payment") == "personal" and o.get("charge")
-    col, tot_label = ("Amount", "Charged to your card") if paid else ("Est. line", "Est. total")
-    return ("""<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px">
-<h2 style="color:#1e2d3b;margin:0 0 4px">MMS Order Receipt - %s</h2>
-<div style="color:#c8102e;font-weight:700;margin-bottom:14px">Order %s &middot; %s</div>
-<table style="border-collapse:collapse;width:100%%;font-size:14px">
-<tr><td style="padding:5px 10px;color:#6b7884;width:120px">Ordered by</td><td style="padding:5px 10px" colspan="2"><b>%s</b> &lt;%s&gt; &middot; role: %s</td></tr>
-<tr><td style="padding:5px 10px;color:#6b7884">Payment</td><td style="padding:5px 10px" colspan="2">%s</td></tr>
-<tr><td style="padding:5px 10px;color:#6b7884">Purpose</td><td style="padding:5px 10px" colspan="2">%s</td></tr>
-<tr><td style="padding:5px 10px;color:#6b7884">For / event</td><td style="padding:5px 10px" colspan="2">%s</td></tr>
-<tr><td style="padding:5px 10px;color:#6b7884">Justification</td><td style="padding:5px 10px" colspan="2">%s</td></tr>
-%s</table>
-<table style="border-collapse:collapse;width:100%%;font-size:14px;margin-top:12px">
-<tr style="background:#f7f7f7"><th style="text-align:left;padding:6px 10px">Item</th><th style="padding:6px 10px">Qty</th><th style="text-align:right;padding:6px 10px">%s</th></tr>
-%s
-<tr><td></td><td style="text-align:right;padding:6px 10px;font-weight:700">%s</td><td style="text-align:right;padding:6px 10px;font-weight:700">%s</td></tr>
-</table>
-<p style="color:#6b7884;font-size:12px;margin-top:14px">Ship to: %s<br>Order mode: %s &middot; Auto-generated by the MMS Material Ordering Hub.</p>
-</div>""" % (o["store"], o["oid"], o["status"].upper(), o["orderer"], o["orderer_email"],
-            o["role"], o["payment_label"], o["purpose"], o.get("recipient_ctx", "-"),
-            o.get("justification", "-"), appr, col, rows, tot_label, o.get("total", "-"),
-            o.get("ship_summary", "-"), config.GELATO_MODE.upper()))
+
+def _ops_message(o, what, detail, placed=False):
+    """The alert to OPS_EMAIL. The one email that IS red: something really went wrong."""
+    m = md.Mail()
+    if placed:
+        head = "Order %s needs attention" % o.get("oid")
+        intro = "<b>This order WAS placed.</b> Action needed: %s." % md.esc(what)
+        subj = "[MMS ALERT] Order %s needs attention: %s" % (o.get("oid"), what)
+    else:
+        head = "Order %s was NOT placed" % o.get("oid")
+        intro = ("<b>%s rejected this order</b>, so nothing was produced or charged. "
+                 "The orderer was told it failed." % md.esc(what[:1].upper() + what[1:]))
+        subj = "[MMS ALERT] Order %s failed at %s" % (o.get("oid"), what)
+    blocks = [md.note(intro, "alert"),
+              md.facts([("Ordered by", "%s &middot; %s<br>%s" % (md.esc(o.get("orderer")),
+                                                                  _ROLE_NAMES.get(o.get("role"), md.esc(o.get("role"))),
+                                                                  _mailto(o.get("orderer_email")))),
+                        ("Paid with", md.esc(o.get("payment_label", "-"))),
+                        ("Total", md.esc(o.get("total", "-"))),
+                        ("Ship to", md.esc(o.get("ship_summary", "-")))])]
+    blocks += _order_block(m, o)
+    blocks += [md.heading("What the vendor said"),
+               md.text('<div style="font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap;'
+                       'background:%s;padding:12px;border:1px solid %s">%s</div>'
+                       % (md.SOFT, md.LINE, md.esc((str(detail) or "-")[:3000])), pad="4px 28px 18px")]
+    html = md.page(m, "alert", "Action needed", md.esc(head), md.esc(o.get("store")), blocks,
+                   foot="Sent to you because you're the order-problems contact (OPS_EMAIL).")
+    return {"subject": subj, "html": html, "images": m.images, "to": [config.OPS_EMAIL]}
+
 
 _VENDOR_NAMES = {"printful": "Printful", "printify": "Printify", "gelato": "Gelato", "vendor": "vendor PO"}
 TAX_NOTE = "Totals are before sales tax. The vendor adds tax where it applies."
@@ -280,61 +390,107 @@ def _vendor_of(o):
     return " + ".join(_VENDOR_NAMES.get(c, c) for c in chans) or "vendor"
 
 
-def _send_receipts(orders):
+def _mode_note(orders):
+    """'' when every vendor on these orders is live; otherwise says plainly that this
+    was a test order, per vendor (the old footer always showed Gelato's mode, even on
+    a Printful-only swag order)."""
+    modes = {"Gelato": config.GELATO_MODE, "Printful": config.PRINTFUL_MODE, "Printify": config.PRINTIFY_MODE}
+    test = []
+    for o in orders:
+        for v in _vendor_of(o).split(" + "):
+            if v in modes and modes[v] != "live" and "%s %s" % (v, modes[v].upper()) not in test:
+                test.append("%s %s" % (v, modes[v].upper()))
+    return (" <b>Test order (%s): nothing is produced or charged.</b>" % ", ".join(test)) if test else ""
+
+
+def _receipt_message(orders):
     """ONE receipt email for every order placed together (one checkout, or one
     approval click).
 
       company card  -> accounting, cc the orderer. A cart that used two vendors
                        is still ONE email, listing each vendor order — i.e. each
                        separate charge on the company card — by its order ID.
-      personal card -> the EMPLOYEE who paid, since it is NOT reimbursable;
-                       cc accounting, because the vendor still bills the company
-                       card for the goods and this explains that charge.
+                       Anniversary-credit orders are company-card orders too:
+                       accounting gets them, as Personal use (Jayce, 2026-12-08).
+      personal card -> ONLY the employee who paid. It's their own purchase, so
+                       accounting doesn't need it (Jayce, 2026-12-08); it shows
+                       no purpose or justification.
     """
-    orders = [o for o in orders if o]
-    if not orders:
-        return False
     first = orders[0]
     personal = first.get("payment") == "personal"
     ids = ", ".join(o["oid"] for o in orders)
-    summary = ""
-    if len(orders) > 1:
-        rows = "".join("<li><b>%s</b>: order %s &middot; %s &middot; billed by %s</li>"
-                       % (o["store"], o["oid"], o.get("total", "-"), _vendor_of(o)) for o in orders)
-        summary = ('<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px;background:#f7f7f7;'
-                   'border-radius:8px;padding:12px 16px;margin-bottom:16px"><b>This checkout made %d orders.</b>'
-                   ' Each one is a separate charge on the company card:<ul style="margin:6px 0 0">%s</ul></div>'
-                   % (len(orders), rows))
-    banner = ""
+    total = _total_of(orders)
+    m = md.Mail()
+    who = md.esc(first["orderer"])
     if personal:
         ref = first.get("stripe_payment_intent") or ""
-        banner = ('<div style="font-family:Arial,sans-serif;max-width:640px;background:#fdecee;border:1px solid #f3c2c9;'
-                  'color:#8a1020;padding:12px 16px;border-radius:8px;margin-bottom:16px"><b>Paid with your personal '
-                  'card. This purchase is NOT reimbursable.</b> Keep this email as your receipt.%s</div>'
-                  % ((" Card payment reference: %s." % ref) if ref else ""))
-    ann = [o for o in orders if o.get("anniv")]
-    if ann:
-        a = ann[0]["anniv"]
-        banner += ('<div style="font-family:Arial,sans-serif;max-width:640px;background:#eef6ee;border:1px solid '
-                   '#bfdcc0;color:#1f5a24;padding:12px 16px;border-radius:8px;margin-bottom:16px"><b>Work-anniversary '
-                   'gift</b> (%d years). %s used %s of their %s anniversary credit on the items (%s left, '
-                   'expires %s). Anniversary orders don\'t need approval. MMS pays the shipping and any sales '
-                   'tax.</div>'
-                   % (a["years"], first["orderer"], _money(a["used"]), _money(config.ANNIV_CREDIT_USD),
-                      _money(a["remaining"]), a["last_day_h"]))
-    note = PAID_NOTE if (personal and first.get("charge")) else TAX_NOTE
-    html = (banner + summary + "".join(_receipt_html(o) for o in orders)
-            + '<p style="font-family:Arial,sans-serif;color:#6b7884;font-size:12px">%s</p>' % note)
-    if personal:
+        blocks = [md.facts([("Order", md.esc(ids)), ("Placed", _when(first["oid"])),
+                            ("Card payment ref", md.esc(ref)), ("Ship to", md.esc(first.get("ship_summary")))]),
+                  md.note("<b>Paid with your personal card. This purchase is NOT reimbursable.</b> "
+                          "Keep this email as your receipt.", "warn")]
+        for o in orders:
+            blocks += _order_block(m, o)
+        note = PAID_NOTE if first.get("charge") else TAX_NOTE
+        html = md.page(m, "receipt", "Your receipt", "Your MMS store order: %s" % md.esc(total),
+                       "Paid with your own card &middot; %s" % md.esc(_stores_text(orders)), blocks, foot=note,
+                       preheader="Your receipt for %s, paid with your own card." % md.esc(total))
         subj = "[MMS Receipt] Your personal-card order %s - not reimbursable" % ids
-        to, cc = [first["orderer_email"]], [config.ACCOUNTING_EMAIL]
-    else:
-        subj = "[MMS Order] %s - %s - %s (%s)" % (" + ".join(o["store"] for o in orders),
-                                                   first["orderer"], ids, first["status"])
-        to, cc = [config.ACCOUNTING_EMAIL], [first["orderer_email"]]
-        if ann:
-            subj = subj.replace("[MMS Order] ", "[MMS Order] Anniversary gift - ", 1)
-    sent, detail = graph.send_mail(subj, html, to, cc=cc, bcc=[config.ARCHIVE_EMAIL])
+        return {"subject": subj, "html": html, "images": m.images, "to": [first["orderer_email"]],
+                "bcc": [config.ARCHIVE_EMAIL]}
+
+    ann = next((o["anniv"] for o in orders if o.get("anniv")), None)
+    approver = first.get("approver") or ""
+    blocks = [md.tiles([("Total", md.esc(total), "before sales tax"),
+                        ("Ordered by", who, _ROLE_NAMES.get(first.get("role"), md.esc(first.get("role")))),
+                        ("Purpose", md.esc(first.get("purpose")))])]
+    if ann:
+        blocks.append(md.note(
+            "<b>Work-anniversary gift</b> (%d years). %s used %s of their %s anniversary credit on the items "
+            "(%s left, use by %s). Anniversary orders don't need approval. MMS pays the shipping and any "
+            "sales tax." % (ann["years"], who, _money(ann["used"]), _money(config.ANNIV_CREDIT_USD),
+                            _money(ann["remaining"]), ann["last_day_h"]), "gift"))
+    blocks.append(md.facts([
+        ("Orders" if len(orders) > 1 else "Order",
+         "<br>".join("%s &middot; %s &middot; %s" % (md.esc(o["oid"]), md.esc(o["store"]), _vendor_of(o))
+                     for o in orders)),
+        ("Placed", _when(first["oid"])),
+        ("Approved by", _mailto(approver) if "@" in approver else md.esc(approver)),
+        ("Paid with", md.esc(first.get("payment_label"))),
+        ("For / event", md.esc(first.get("recipient_ctx"))),
+        ("Email", _mailto(first.get("orderer_email"))),
+        ("Ship to", md.esc(first.get("ship_summary")))]))
+    if first.get("justification"):
+        blocks.append(md.quote("Justification", md.esc(first["justification"])))
+    if len(orders) > 1:
+        blocks.append(md.note("<b>This checkout made %d orders.</b> Each one is a separate charge on the company "
+                              "card: %s." % (len(orders), "; ".join(
+                                  "%s for %s (%s)" % (_vendor_of(o), md.esc(o.get("total", "-")), md.esc(o["oid"]))
+                                  for o in orders)), "info"))
+    for o in orders:
+        blocks += _order_block(m, o)
+    if len(orders) > 1:
+        blocks.append(md.costs([], "Combined total", md.esc(total)))
+    chip, chip_text = ("gift", "Anniversary gift") if ann else ("placed", "Order placed")
+    html = md.page(m, chip, chip_text, "%s ordered %s" % (who, md.esc(total)),
+                   "%s &middot; %s%s" % (md.esc(_stores_text(orders)),
+                                         "paid from their work-anniversary credit" if ann else "company card",
+                                         " &middot; approved by %s" % md.esc(approver) if approver else ""),
+                   blocks, foot=TAX_NOTE + _mode_note(orders),
+                   preheader="%s ordered %s: %s." % (who, md.esc(total), md.esc(first.get("purpose"))))
+    subj = "[MMS Order] %s - %s - %s (%s)" % (" + ".join(o["store"] for o in orders),
+                                               first["orderer"], ids, first["status"])
+    if ann:
+        subj = subj.replace("[MMS Order] ", "[MMS Order] Anniversary gift - ", 1)
+    return {"subject": subj, "html": html, "images": m.images, "to": [config.ACCOUNTING_EMAIL],
+            "cc": [first["orderer_email"]], "bcc": [config.ARCHIVE_EMAIL]}
+
+
+def _send_receipts(orders):
+    """Send the ONE receipt for these orders (see _receipt_message)."""
+    orders = [o for o in orders if o]
+    if not orders:
+        return False
+    sent, detail = _send(_receipt_message(orders))
     for o in orders:
         o["receipt_sent"] = sent
         o["receipt_detail"] = detail
@@ -349,50 +505,64 @@ def _approval_links(oid):
     return (config.PUBLIC_BASE_URL + "/approve/" + oid + "/" + s,
             config.PUBLIC_BASE_URL + "/reject/" + oid + "/" + s)
 
-def _notify_approver(orders, approver_email, key=None):
+
+def _approval_reason(orders):
+    """Why this order is in the manager's inbox, in one line."""
+    over = next((o for o in orders if o.get("over_budget")), None)
+    if over:
+        left = over.get("budget_left")
+        return ("The swag goes over their swag budget%s." %
+                (" (%s left of %s this period)" % (_money(left), _money(config.FSE_BUDGET_USD))
+                 if left is not None else ""))
+    if orders[0].get("role") == config.ROLE_EMPLOYEE:
+        return "Employees need a manager's OK for every company-card order."
+    return "This order needs a manager's OK."
+
+
+def _approval_message(orders, approver_email, key=None):
     """The approver's ONE email for a checkout: cards/documents AND swag together
     when the cart used both vendors, or just the one vendor's order when it
-    didn't. One Approve link (`key`) places everything listed."""
+    didn't. One Approve link (`key`) places everything listed. Built so a manager
+    sees WHAT (pictures: the exact products, the actual business card) and WHY
+    (purpose, justification) before the buttons."""
     if isinstance(orders, dict):
         orders = [orders]
     o0 = orders[0]
     ok_url, no_url = _approval_links(key or o0["oid"])
-    sections = ""
+    m = md.Mail()
+    total = _total_of(orders)
+    who = md.esc(o0["orderer"])
+    blocks = [md.tiles([("Total", md.esc(total), "before sales tax"),
+                        ("Requested by", who, _ROLE_NAMES.get(o0.get("role"), md.esc(o0.get("role")))),
+                        ("Purpose", md.esc(o0.get("purpose")))]),
+              md.facts([("Why you", md.esc(_approval_reason(orders))),
+                        ("For / event", md.esc(o0.get("recipient_ctx"))),
+                        ("Requested", _when(o0["oid"])),
+                        ("Email", _mailto(o0.get("orderer_email"), "Your MMS order request")),
+                        ("Ship to", md.esc(o0.get("ship_summary")))])]
+    if o0.get("justification"):
+        blocks.append(md.quote("Their justification", md.esc(o0["justification"])))
     for o in orders:
-        rows = "".join("<li>%s%s%s</li>" % (i["desc"],
-                                            (" &times; %s" % i["qty"]) if i.get("qty") not in ("", None) else "",
-                                            (": %s" % i["line"]) if i.get("line") not in ("", "-", None) else "")
-                       for i in o["lines"])
-        budget_note = ('<div style="color:#8a6100;font-size:13px">Over their remaining swag budget.</div>'
-                       if o.get("over_budget") else "")
-        sections += ("<h3 style='color:#1e2d3b;margin:18px 0 4px'>%s <span style='color:#6b7884;font-weight:400;"
-                     "font-size:13px'>&middot; billed by %s &middot; order %s</span></h3><ul style='margin:4px 0'>%s</ul>"
-                     "<div><b>Total:</b> %s</div>%s" % (o["store"], _vendor_of(o), o["oid"], rows, o.get("total", "-"), budget_note))
-    total_txt = o0.get("total", "-")
+        blocks += _order_block(m, o)
     if len(orders) > 1:
-        if all(o.get("_total_usd") for o in orders):
-            total_txt = _money(sum(float(o["_total_usd"]) for o in orders))
-            sections += "<p style='font-size:15px;margin:14px 0 0'><b>Combined total: %s</b></p>" % total_txt
-        else:
-            total_txt = "see each order"
+        blocks.append(md.costs([], "Combined total", md.esc(total), "both orders, before sales tax"))
+    blocks += _card_previews(m, orders)
+    blocks.append(md.buttons([("Approve &amp; place %s" % ("both orders" if len(orders) > 1 else "order"),
+                               ok_url, "approve"), ("Reject", no_url, "outline")]))
+    html = md.page(m, "approval", "Approval needed", "%s is requesting %s" % (who, md.esc(total)),
+                   "%s on the company card" % md.esc(_stores_text(orders)), blocks,
+                   foot=("One click covers everything above. <b>Approve</b> places the order and sends accounting "
+                         "the receipt. <b>Reject</b> tells %s, and nothing is ordered. %s"
+                         % (who, TAX_NOTE)),
+                   preheader="%s is requesting %s for %s." % (who, md.esc(total), md.esc(o0.get("purpose"))))
     stores = " + ".join(o["store"] for o in orders)
-    html = ("""<div style="font-family:Arial,sans-serif;color:#22303c;max-width:640px">
-<h2 style="color:#1e2d3b;margin:0 0 6px">Approval needed: %s</h2>
-<p><b>%s</b> &lt;%s&gt; (%s) requests to order on the <b>company card</b>:</p>
-%s
-<p style="color:#6b7884;font-size:12px">%s</p>
-<p><b>Purpose:</b> %s<br><b>For / event:</b> %s<br><b>Justification:</b> %s</p>
-<p style="margin-top:16px">
-<a href="%s" style="background:#2f7a34;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700">Approve &amp; place %s</a>
-&nbsp;&nbsp;
-<a href="%s" style="background:#c8102e;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700">Reject</a></p>
-<p style="color:#6b7884;font-size:12px">One click covers everything above. Once you approve, the order is placed and accounting gets the receipt.</p>
-</div>""" % (stores, o0["orderer"], o0["orderer_email"], o0["role"], sections, TAX_NOTE,
-            o0["purpose"], o0.get("recipient_ctx", "-"), o0.get("justification", "-"),
-            ok_url, "both orders" if len(orders) > 1 else "order", no_url))
-    subj = "[MMS Approval] %s - %s - %s" % (o0["orderer"], stores, total_txt)
+    subj = "[MMS Approval] %s - %s - %s" % (o0["orderer"], stores, total)
     cc = [config.NOTIFY_EMAIL] if (config.NOTIFY_EMAIL or "").lower() != (approver_email or "").lower() else []
-    return graph.send_mail(subj, html, [approver_email], cc=cc)
+    return {"subject": subj, "html": html, "images": m.images, "to": [approver_email], "cc": cc}
+
+
+def _notify_approver(orders, approver_email, key=None):
+    return _send(_approval_message(orders, approver_email, key))
 
 
 def _request_approval(orders, approver):
@@ -1569,6 +1739,7 @@ def checkout_all():
             order["_total_usd"] = total_val
             if need:
                 order["over_budget"] = (role == config.ROLE_FSE)
+                order["budget_left"] = remaining if role == config.ROLE_FSE else None
                 to_approve.append(order)
                 msg = ("This swag order is %s and would exceed your remaining budget (%s)."
                        % (_money(total_val), _money(remaining))) if role == config.ROLE_FSE \
@@ -1833,10 +2004,43 @@ def approve(oid, sig):
     return _approval_page("Approved", "%s<br>Receipt sent to accounting." % listing, "#2f7a34")
 
 
-def _send_rejection(email, what, ids):
-    return graph.send_mail("[MMS Order] Your order %s was not approved" % ids,
-                           "<p>Your %s order (%s) was not approved. Please reach out to your manager for details.</p>"
-                           % (what, ids), [email])
+def _rejection_message(orders, approver=""):
+    """To the orderer when their request is rejected: exactly WHAT wasn't approved
+    (each product, with its picture), who reviewed it, and what to do next
+    (Jayce, 2026-12-08: "include exactly which products were rejected")."""
+    o0 = orders[0]
+    m = md.Mail()
+    total = _total_of(orders)
+    ids = ", ".join(o["oid"] for o in orders)
+    reviewer = md.esc(approver) if approver else "Your manager"
+    blocks = [md.facts([("Reviewed by", _mailto(approver) if "@" in (approver or "") else reviewer),
+                        ("You asked on", _when(o0["oid"])),
+                        ("Purpose", md.esc(o0.get("purpose"))),
+                        ("For / event", md.esc(o0.get("recipient_ctx"))),
+                        ("Your reason", md.esc(o0.get("justification")))]),
+              md.note("<b>Nothing was ordered or charged.</b> Everything below was turned down together.", "info")]
+    for o in orders:
+        blocks += _order_block(m, o, title="Not approved: %s" % o["store"])
+    btns = [("Open the MMS store", config.PUBLIC_BASE_URL.rstrip("/") + "/", "primary")]
+    if "@" in (approver or ""):
+        btns.append(("Ask %s why" % ("your manager"), "mailto:%s?subject=%s" % (
+            approver, ("Question about my MMS order %s" % ids).replace(" ", "%20")), "outline"))
+    blocks += [md.heading("What you can do"),
+               md.text("&bull; <b>Not sure why?</b> Ask %s. They can tell you what would be approved.<br>"
+                       "&bull; <b>Still need it?</b> Change the order in the MMS store and place it again. "
+                       "It goes back to your manager." % reviewer, pad="12px 28px 4px"),
+               md.buttons(btns)]
+    html = md.page(m, "declined", "Not approved", "Your order for %s wasn't approved" % md.esc(total),
+                   "%s reviewed your %s request and didn't approve it."
+                   % (reviewer, md.esc(_stores_text(orders))), blocks,
+                   preheader="%s didn't approve your %s order. Nothing was ordered or charged."
+                             % (reviewer, md.esc(total)))
+    subj = "[MMS Order] Your %s order (%s) was not approved" % (" + ".join(o["store"] for o in orders), ids)
+    return {"subject": subj, "html": html, "images": m.images, "to": [o0.get("orderer_email", "")]}
+
+
+def _send_rejection(orders, approver=""):
+    return _send(_rejection_message(orders, approver))
 
 
 @app.route("/reject/<oid>/<sig>")
@@ -1861,8 +2065,8 @@ def reject(oid, sig):
         rec["status"] = "rejected"
         _save_pending(rec)
     ids = ", ".join(m["oid"] for m in rejected) or oid
-    what = " + ".join(m["store"] for m in rejected) or "order"
-    _send_rejection(rec.get("orderer_email", ""), what, ids)
+    if rejected:
+        _send_rejection(rejected, rec.get("approver_pending", ""))
     return _approval_page("Rejected", "Order %s was rejected. The requester has been notified." % ids, "#c8102e")
 
 
@@ -1987,12 +2191,101 @@ MAIL_SAMPLES = [
     ("receipt_company", "Accounting receipt: company card (cards + documents + swag in one checkout)"),
     ("approval_request", "Manager approval request (with Approve / Reject buttons)"),
     ("rejection", "Order not approved, to the orderer"),
-    ("receipt_anniversary", "Accounting receipt: anniversary-credit order"),
-    ("receipt_personal", "Employee receipt: own-card order (not reimbursable)"),
+    ("receipt_anniversary", "Accounting receipt: anniversary-credit order (Personal use)"),
+    ("receipt_personal", "Employee receipt: own-card order (not reimbursable; accounting isn't copied)"),
     ("ops_alert", "Alert to you when a vendor rejects an order"),
     ("anniversary_open", "Happy work anniversary credit email"),
-    ("anniversary_reminder", "Anniversary credit expires soon reminder"),
+    ("anniversary_reminder", "Anniversary credit: use it soon reminder"),
 ]
+
+
+def _sample_messages():
+    """{key: build()} for one sample of every email the app sends, built by the real
+    templates with made-up order data (no real person, no real order)."""
+    u = {"name": "Sample Employee", "email": "sample.employee@mmsinconline.com", "role": config.ROLE_EMPLOYEE}
+    ship, nm = _recipient({"firstName": "Sample", "lastName": "Employee", "addressLine1": "123 Main St",
+                           "city": "Des Moines", "state": "IA", "postCode": "50309", "country": "US"})
+    ctx = {"purpose": COMPANY_PURPOSES[0], "recipient": "ACME plant visit (sample)",
+           "justification": "Sample order made by the email test. Nothing was ordered."}
+    tee = SWAG_BY_ID.get("ap3") or {}
+    colour = "Navy" if "Navy" in (tee.get("colors") or []) else (tee.get("colors") or [""])[0]
+    logo = branding.item_logo_options(tee, colour)[0] if tee else None
+    swag = [{"id": "ap3", "name": tee.get("name", "Unisex Staple T-Shirt"), "color": colour, "size": "L",
+             "qty": 2, "price": item_unit_cost(tee, "L") if tee else 11.92, "logo": logo,
+             # the real checkout's items carry these too; without them the estimate is $0.00
+             "ship_first": tee.get("ship_first") or 5.49, "ship_addl": tee.get("ship_addl") or 2.00}]
+    goods = round(sum(i["price"] * i["qty"] for i in swag), 2)
+    emp = {"name": "Sample Employee", "title": "Account Manager", "email": "sample.employee@mmsinconline.com",
+           "phone": "515-555-0100", "role": "", "territory": "south"}
+
+    def print_order(status):
+        o = _mk_order("Business Cards & Documents", "PRNT-%s-091500-101" % datetime.date.today().strftime("%Y%m%d"),
+                      u, "company", 125,
+                      [{"desc": "Business cards - Sample Employee", "qty": 100, "line": "-"},
+                       {"desc": "MMS IA-NE-IL LINE LIST", "qty": 25, "line": "-"},
+                       {"desc": "Printing", "qty": "", "line": "$48.10"},
+                       {"desc": "Shipping - Standard (UPS)", "qty": "", "line": "$11.76"}],
+                      ctx, ship, nm, status=status, total="$59.86")
+        o["print_lines"] = [{"kind": "card", "emp": emp, "qty": 100, "title": "Business cards - Sample Employee"},
+                            {"kind": "doc", "id": "doc2", "qty": 25, "title": "MMS IA-NE-IL LINE LIST (MMS)"}]
+        o["_total_usd"] = 59.86
+        return o
+
+    def swag_order(status, payment="company", c=None, oid="SWAG"):
+        shipv = estimate_shipping(swag) if tee else 5.49
+        o = _mk_order("Swag & Apparel", "%s-%s-091500-202" % (oid, datetime.date.today().strftime("%Y%m%d")),
+                      u, payment, 2,
+                      [{"desc": "%s (%s/L)" % (swag[0]["name"], colour), "qty": 2, "line": _money(goods)},
+                       {"desc": "Shipping (estimated)", "qty": "", "line": _money(shipv)}],
+                      c or ctx, ship, nm, status=status, total=_money(goods + shipv))
+        o["items"] = [dict(i) for i in swag]
+        o["_total_usd"] = round(goods + shipv, 2)
+        return o
+
+    def approval():
+        p, s = print_order("pending"), swag_order("pending")
+        return _approval_message([p, s], "sample.manager@mmsinconline.com", "APRV-SAMPLE")
+
+    def rejection():
+        return _rejection_message([print_order("rejected"), swag_order("rejected")], "sample.manager@mmsinconline.com")
+
+    def anniversary_receipt():
+        c, _ = _order_context({}, "anniversary", False)
+        a = swag_order("placed", "anniversary", c, "SWAGA")
+        a["payment_label"] = "Company card - work-anniversary gift (no approval)"
+        a["anniv"] = {"key": "2026-12-01", "used": goods, "remaining": round(config.ANNIV_CREDIT_USD - goods, 2),
+                      "last_day_h": "Dec 31, 2026", "years": 5}
+        return _receipt_message([a])
+
+    def personal_receipt():
+        c, _ = _order_context({}, "personal", False)
+        p = swag_order("placed", "personal", c, "SWAGP")
+        p["charge"] = {"items": goods, "shipping": 5.49, "tax": 1.73, "card_fee": 1.17,
+                       "total": round(goods + 5.49 + 1.73 + 1.17, 2)}
+        p["lines"] = _personal_lines(p["lines"], p["charge"])
+        p["total"] = _money(p["charge"]["total"])
+        p["stripe_payment_intent"] = "pi_SAMPLE"
+        return _receipt_message([p])
+
+    def receipt():
+        a, b = print_order("placed"), swag_order("placed")
+        return _receipt_message([a, b])
+
+    def ops():
+        return _ops_message(swag_order("failed", oid="SWAGX"), "the swag vendor",
+                            "SAMPLE ALERT from the email test. Nothing happened; this is what a "
+                            "failed-order alert looks like.")
+
+    def anniv(kind):
+        st = {"remaining": config.ANNIV_CREDIT_USD, "years": 5, "last_day_h": "Dec 31, 2026", "days_left": 7}
+        msg = anniversary.email_message(kind, u["name"], st)
+        msg["to"] = [u["email"]]
+        return msg
+
+    return {"receipt_company": receipt, "approval_request": approval, "rejection": rejection,
+            "receipt_anniversary": anniversary_receipt, "receipt_personal": personal_receipt,
+            "ops_alert": ops, "anniversary_open": lambda: anniv("start"),
+            "anniversary_reminder": lambda: anniv("reminder")}
 
 
 @app.route("/admin/mailtest")
@@ -2001,7 +2294,8 @@ def admin_mailtest():
     email the app sends, built by the real templates with made-up order data, so you
     can confirm each kind arrives. It only runs while email test mode is on
     (MAIL_REDIRECT_TO), so no sample can ever reach a real person. The samples'
-    Approve / Reject buttons open "order not found": there is no real order."""
+    Approve / Reject buttons open "order not found": there is no real order.
+    (/admin/mailpreview shows the same samples in the browser, sending nothing.)"""
     if request.args.get("token") != os.environ.get("ADMIN_TOKEN", "mms-discover"):
         abort(403)
     listing = [{"key": k, "email": d} for k, d in MAIL_SAMPLES]
@@ -2012,65 +2306,45 @@ def admin_mailtest():
     if request.args.get("send") != "1":
         return jsonify(ok=True, sent=False, redirect_to=config.MAIL_REDIRECT_TO, mail_mode=config.MAIL_MODE,
                        sender=config.MAIL_SENDER, would_send=listing, how="add &send=1 to send them")
-    u = {"name": "Sample Employee", "email": "sample.employee@mmsinconline.com", "role": config.ROLE_EMPLOYEE}
-    ship, nm = _recipient({"firstName": "Sample", "lastName": "Employee", "addressLine1": "123 Main St",
-                           "city": "Des Moines", "state": "IA", "postCode": "50309", "country": "US"})
-    ctx = {"purpose": PURPOSES[0], "recipient": "ACME plant visit (sample)",
-           "justification": "Sample order made by the email test. Nothing was ordered."}
-    mine = {"purpose": PERSONAL_USE, "recipient": "", "justification": PERSONAL_JUSTIFICATION}
-    tee = {"id": "ap3", "name": "Bella + Canvas Unisex Staple T-Shirt", "color": "Navy", "size": "L",
-           "qty": 2, "price": 11.69, "logo": "white"}
-
-    def print_order(status):
-        o = _mk_order("Business Cards & Documents", "PRNT-SAMPLE", u, "company", 125,
-                      [{"desc": "Business cards - Sample Employee", "qty": 100, "line": "-"},
-                       {"desc": "MMS IA-NE-IL LINE LIST", "qty": 25, "line": "-"},
-                       {"desc": "Printing", "qty": "", "line": "$48.10"},
-                       {"desc": "Shipping - Standard (UPS)", "qty": "", "line": "$11.76"}],
-                      ctx, ship, nm, status=status, total="$59.86")
-        o["print_lines"] = [{"kind": "card"}]
-        o["_total_usd"] = 59.86
-        return o
-
-    def swag_order(status, payment="company", c=None, oid="SWAG-SAMPLE"):
-        o = _mk_order("Swag & Apparel", oid, u, payment, 2,
-                      [{"desc": "Bella + Canvas Unisex Staple T-Shirt (Navy/L, MMS logo white)", "qty": 2,
-                        "line": "$23.38"},
-                       {"desc": "Shipping (estimated)", "qty": "", "line": "$5.49"}],
-                      c or ctx, ship, nm, status=status, total="$28.87")
-        o["items"] = [tee]
-        o["_total_usd"] = 28.87
-        return o
-
     out = {}
-
-    def note(key, res):
-        sent, detail = res if isinstance(res, tuple) else (bool(res), "")
+    for key, build in _sample_messages().items():
+        try:
+            sent, detail = _send(build())
+        except Exception as e:
+            app.logger.exception("sample email %s failed", key)
+            sent, detail = False, str(e)
         out[key] = {"sent": bool(sent), "detail": "" if sent else str(detail)}
-
-    note("receipt_company", _send_receipts([print_order("placed"), swag_order("placed")]))
-    note("approval_request", _notify_approver([print_order("pending"), swag_order("pending")],
-                                              "sample.manager@mmsinconline.com", "APRV-SAMPLE"))
-    note("rejection", _send_rejection(u["email"], "Business Cards & Documents + Swag & Apparel",
-                                      "PRNT-SAMPLE, SWAG-SAMPLE"))
-    a = swag_order("placed", "anniversary", mine, "SWAG-SAMPLE-A")
-    a["anniv"] = {"key": "2026-12-01", "used": 23.38, "remaining": 51.62, "last_day_h": "Dec 31, 2026", "years": 5}
-    note("receipt_anniversary", _send_receipts([a]))
-    p = swag_order("placed", "personal", mine, "SWAG-SAMPLE-P")
-    p["charge"] = {"items": 23.38, "shipping": 5.49, "tax": 1.73, "card_fee": 1.17, "total": 31.77}
-    p["lines"] = _personal_lines(p["lines"], p["charge"])
-    p["total"] = "$31.77"
-    note("receipt_personal", _send_receipts([p]))
-    note("ops_alert", _alert_ops(swag_order("failed", oid="SWAG-SAMPLE-X"), "the swag vendor",
-                                 "SAMPLE ALERT from the email test. Nothing happened; this is what a "
-                                 "failed-order alert looks like."))
-    st = {"remaining": config.ANNIV_CREDIT_USD, "years": 5, "last_day_h": "Dec 31, 2026", "days_left": 7}
-    for kind, key in (("start", "anniversary_open"), ("reminder", "anniversary_reminder")):
-        subj, html = anniversary.email_for(kind, u["name"], st)
-        note(key, graph.send_mail(subj, html, [u["email"]]))
     return jsonify(ok=all(v["sent"] for v in out.values()), redirect_to=config.MAIL_REDIRECT_TO,
                    sender=config.MAIL_SENDER, results=out,
                    check="Each of these should now be in %s, subject starting [TEST]." % config.MAIL_REDIRECT_TO)
+
+
+@app.route("/admin/mailpreview")
+def admin_mailpreview():
+    """Token-gated: see every email in the browser, SENDING NOTHING. No &kind -> the
+    list; &kind=<key> -> that sample, with who it would go to and its subject."""
+    tok = request.args.get("token")
+    if tok != os.environ.get("ADMIN_TOKEN", "mms-discover"):
+        abort(403)
+    kind = request.args.get("kind")
+    samples = _sample_messages()
+    links = "".join('<li><a href="/admin/mailpreview?token=%s&kind=%s">%s</a></li>'
+                    % (md.esc(tok), k, md.esc(d)) for k, d in MAIL_SAMPLES)
+    if kind not in samples:
+        return ('<html><head><meta name="viewport" content="width=device-width,initial-scale=1">'
+                '<title>Email previews</title></head><body style="font-family:Segoe UI,Arial,sans-serif;'
+                'padding:24px;color:%s"><h2>Email previews</h2><p>Every email the app sends, with sample data. '
+                'Nothing is sent from this page.</p><ol>%s</ol></body></html>' % (md.INK, links))
+    msg = samples[kind]()
+    who = " &middot; ".join("<b>%s:</b> %s" % (k, md.esc(", ".join(x for x in msg.get(f) or [] if x)))
+                            for k, f in (("To", "to"), ("CC", "cc"), ("BCC", "bcc")) if any(msg.get(f) or []))
+    bar = ('<div style="font-family:Segoe UI,Arial,sans-serif;font-size:13px;background:#FFF8D9;'
+           'border-bottom:1px solid #E8CF6A;padding:10px 16px;color:#3D3400"><a href="/admin/mailpreview?token=%s">'
+           '&larr; all emails</a> &nbsp; PREVIEW, not sent. %s<br><b>Subject:</b> %s</div>'
+           % (md.esc(tok), who, md.esc(msg["subject"])))
+    return ('<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title>'
+            '</head><body style="margin:0">%s%s</body></html>'
+            % (md.esc(msg["subject"]), bar, graph.with_data_uris(msg["html"], msg.get("images"))))
 
 
 @app.route("/setanniv/<d>")

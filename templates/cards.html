@@ -39,7 +39,7 @@
       <div class="pv-toggle"><button id="pf" class="on" onclick="flip('f')">Front</button><button id="pb" onclick="flip('b')">Back</button></div>
       <div class="cardstage">
         <div class="bizcard" id="frontWrap"><img id="frontImg" alt="Business card front"></div>
-        <div class="bizcard" id="backWrap" style="display:none"><img id="backImg" src="/asset/backs/south.png" alt="Business card back"></div>
+        <div class="bizcard" id="backWrap" style="display:none"><img id="backImg" src="/asset/backs/south.png?v={{ asset_v('backs/south.png') }}" alt="Business card back"></div>
       </div>
       <div class="hint">This is the official MMS card layout. The QR code on the front saves your contact info to someone's phone; the back links to our line cards.</div>
     </div>
@@ -58,9 +58,11 @@ function pv(){ clearTimeout(tmr); tmr=setTimeout(()=>{ $('frontImg').src=frontUR
 function setTerr(t){ terr=t;
   $('t_south').classList.toggle('on',t=='south'); $('t_north').classList.toggle('on',t=='north'); $('t_both').classList.toggle('on',t=='both');
   updateBack(); }
+const BACK_V={south:{{ asset_v('backs/south.png') }},north:{{ asset_v('backs/north.png') }},both:{{ asset_v('backs/both.png') }}};
 function backKind(){ return (isTech()||terr=='both') ? 'both' : terr; }
 function updateBack(){
-  $('backImg').src = '/asset/backs/'+backKind()+'.png';
+  // ?v= changes whenever a back is re-made, so no browser can show an old one (old line-card QR)
+  $('backImg').src = '/asset/backs/'+backKind()+'.png?v='+BACK_V[backKind()];
   $('terrNote').textContent = isTech() ? 'Technician cards show both line cards on the back.' : '';
 }
 function flip(s){ $('pf').classList.toggle('on',s=='f'); $('pb').classList.toggle('on',s=='b');

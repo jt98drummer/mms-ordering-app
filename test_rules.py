@@ -183,7 +183,7 @@ check("the sample sender needs the admin token", c.get("/admin/mailtest").status
 SENT, _real_send = [], graph.send_mail
 
 
-def _capture(subject, html, to, cc=None, bcc=None, sender=None):
+def _capture(subject, html, to, cc=None, bcc=None, sender=None, images=None):
     subject, html, to, cc, bcc = graph.redirect(subject, html, list(to or []), list(cc or []), list(bcc or []))
     SENT.append((subject, tuple(to), tuple(cc), tuple(bcc)))
     return True, "sent"
@@ -202,6 +202,70 @@ SENT.clear()
 j = c.get("/admin/mailtest?token=%s&send=1" % TOK).get_json()
 check("with test mode off it refuses to send any sample", (j.get("ok"), j.get("sent"), len(SENT)), (False, False, 0))
 graph.send_mail = _real_send
+
+print("\n=== EMAILS: READ AT A GLANCE, WITH PICTURES, NO ALARM RED (Jayce, 2026-12-08) ===")
+import re                                                         # noqa: E402
+MSGS = {k: build() for k, build in app._sample_messages().items()}
+
+
+def _pictures_ok(msg):
+    refs = set(re.findall(r'src="cid:([^"]+)"', msg["html"]))
+    return bool(refs) and refs == {i["cid"] for i in msg["images"]}
+
+
+check("every email carries its own pictures (each cid: has its inline attachment)",
+      [k for k, m_ in MSGS.items() if not _pictures_ok(m_)], [])
+check("every email opens with the MMS logo",
+      [k for k, m_ in MSGS.items() if 'alt="Miller Mechanical Specialties"' not in m_["html"]], [])
+check("no red anywhere but the vendor-failure alert (red reads as 'something is wrong')",
+      [k for k, m_ in MSGS.items() if "#C8102E" in m_["html"].upper() and k != "ops_alert"], [])
+ap = MSGS["approval_request"]
+tee_name = app.SWAG_BY_ID["ap3"]["name"]
+check("approval: the WHAT (each product, the card front + back) and the WHY (purpose, justification)",
+      [x for x in (tee_name, "Logo: ", "Business cards: Sample Employee", "MMS IA-NE-IL LINE LIST",
+                   "Business card: Sample Employee", "Back: IA / NE / Western IL line card",
+                   "Their justification", "Why you", "Combined total", "before sales tax")
+       if x not in ap["html"]], [])
+check("...a picture for every product plus the card's front and back (and the logo)", len(ap["images"]), 6)
+check("...Approve and Reject buttons", ("/approve/APRV-SAMPLE/" in ap["html"], "/reject/APRV-SAMPLE/" in ap["html"]),
+      (True, True))
+rj = MSGS["rejection"]
+check("not approved: lists EXACTLY which products, says nothing was charged, goes to the orderer",
+      ([x for x in (tee_name, "Business cards: Sample Employee", "MMS IA-NE-IL LINE LIST",
+                    "Nothing was ordered or charged", "sample.manager@mmsinconline.com", "What you can do")
+        if x not in rj["html"]], rj["to"], "not approved" in rj["subject"]),
+      ([], ["sample.employee@mmsinconline.com"], True))
+pr = MSGS["receipt_personal"]
+check("own-card receipt: ONLY to the employee, no purpose/justification (accounting doesn't need it)",
+      (pr["to"], pr.get("cc") or [], [x for x in ("Justification", "Purpose", "{'anniversary'") if x in pr["html"]]),
+      (["sample.employee@mmsinconline.com"], [], []))
+ar = MSGS["receipt_anniversary"]
+check("anniversary receipt: to accounting, as Personal use, saying it's the anniversary credit",
+      (ar["to"], ">Personal use<" in ar["html"], "work-anniversary credit" in ar["html"]),
+      ([config.ACCOUNTING_EMAIL], True, True))
+check("anniversary emails: logo + banner picture, and a navy button to the store",
+      [(k, len(MSGS[k]["images"]), btn in MSGS[k]["html"], ('bgcolor="%s"' % app.md.NAVY) in MSGS[k]["html"])
+       for k, btn in (("anniversary_open", ">Shop the MMS store</a>"),
+                      ("anniversary_reminder", ">Use my credit in the MMS store</a>"))],
+      [("anniversary_open", 2, True, True), ("anniversary_reminder", 2, True, True)])
+check("reminder says what it is in the subject: credit left + the deadline",
+      ("$75" in MSGS["anniversary_reminder"]["subject"], "use it by Dec 31, 2026" in MSGS["anniversary_reminder"]["subject"]),
+      (True, True))
+check("sample swag orders carry real estimated shipping (a $0.00 line made the test emails look wrong)",
+      [k for k in ("approval_request", "rejection", "receipt_company", "receipt_anniversary")
+       if "$0.00" in MSGS[k]["html"]], [])
+check("test-order footer names the vendors on THAT order (it used to show Gelato's mode on swag-only orders)",
+      ("Test order (Printful DRY)" in ar["html"], "Gelato" in ar["html"],
+       "Gelato DRY, Printful DRY" in MSGS["receipt_company"]["html"]), (True, False, True))
+check("every email has the phone layout (media query + trimmed rows) so it fits a 375px screen",
+      [k for k, m_ in MSGS.items() if "max-width:480px" not in m_["html"] or 'class="r"' not in m_["html"]], [])
+_o = dict(app._mk_order("Swag & Apparel", "SWAG-20261208-101010-1", {"name": "<i>Eve</i>", "email": "e@x", "role": "employee"},
+                        "company", 1, [], {"purpose": app.COMPANY_PURPOSES[0], "recipient": "",
+                                           "justification": "<script>alert(1)</script> & more"},
+                        {}, "Eve", "pending", "$1.00"), items=[])
+_h = app._approval_message([_o], "m@x", "K")["html"]
+check("whatever a person typed is shown as text, never as HTML",
+      ("<script>" in _h, "&lt;script&gt;" in _h, "<i>Eve</i>" in _h), (False, True, False))
 
 print("\n=== DOCUMENTS: ALL 8.5 x 11 in, ON GELATO'S LETTER PAPER ===")
 import catalog                                                    # noqa: E402

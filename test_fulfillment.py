@@ -85,8 +85,9 @@ MAILS = []          # every email the app sends: {subject, html, to, cc}
 RECEIPTS = []       # subjects of receipt emails only
 
 
-def _fake_mail(subject, html, to, cc=None, bcc=None, sender=None):
-    MAILS.append({"subject": subject, "html": html, "to": list(to or []), "cc": list(cc or [])})
+def _fake_mail(subject, html, to, cc=None, bcc=None, sender=None, images=None):
+    MAILS.append({"subject": subject, "html": html, "to": list(to or []), "cc": list(cc or []),
+                  "images": list(images or [])})
     if subject.startswith(("[MMS Order] ", "[MMS Receipt]")) and "not approved" not in subject:
         RECEIPTS.append(subject)
     return True, "sent"
@@ -338,8 +339,10 @@ check("after payment: Printful gets exactly the items + address that were quoted
 check("vendor charged exactly the quote -> no refund, no alert", (REFUNDS, ALERTS), ([], []))
 rc = [m for m in MAILS if m["subject"].startswith("[MMS Receipt]")]
 check("ONE receipt, emailed TO the employee", [m["to"] for m in rc], [["fse@mms.com"]])
-check("...cc accounting (it explains the vendor charge on the company card)",
-      rc[0]["cc"] if rc else None, [config.ACCOUNTING_EMAIL])
+check("...and NOT to accounting: it's their own purchase (Jayce, 2026-12-08)",
+      rc[0]["cc"] if rc else None, [])
+check("...with no purpose or justification on it",
+      any(x in (rc[0]["html"] if rc else "") for x in ("Justification", "Purpose", "Personal use")), False)
 h = rc[0]["html"] if rc else ""
 check("...itemizes sales tax + card fee and the total charged to their card",
       all(x in h for x in ("Sales tax", "Card processing fee", "Charged to your card", "$35.22")), True)
@@ -427,8 +430,10 @@ MAILS.clear(); RECEIPTS.clear()
 st, j = co([dict(CARD, qty=100), DOC, TEE])
 m = mails_to(MGR)
 check("employee, both vendors -> ONE approval email", len(m), 1)
+_shown = lambda h: __import__("html").unescape(h)   # the text a mail client shows (& is &amp; in the HTML)
 check("...listing BOTH vendor orders",
-      bool(m) and "Business Cards & Documents" in m[0]["html"] and "Swag & Apparel" in m[0]["html"], True)
+      bool(m) and "Business Cards & Documents" in _shown(m[0]["html"]) and "Swag & Apparel" in _shown(m[0]["html"]),
+      True)
 check("...with a combined total", bool(m) and "Combined total" in m[0]["html"], True)
 check("...and the sales-tax note", bool(m) and "before sales tax" in m[0]["html"], True)
 check("no receipts while waiting for approval", RECEIPTS, [])
@@ -454,7 +459,7 @@ st, j = co([TEE])
 m = mails_to(MGR)
 check("employee, swag only -> ONE email", len(m), 1)
 check("...listing ONLY the swag order",
-      bool(m) and "Swag & Apparel" in m[0]["html"] and "Business Cards" not in m[0]["html"], True)
+      bool(m) and "Swag & Apparel" in _shown(m[0]["html"]) and "Business Cards" not in m[0]["html"], True)
 MAILS.clear()
 st, j = co([dict(CARD, qty=100)])
 m = mails_to(MGR)

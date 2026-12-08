@@ -2,7 +2,39 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — where we left off (2026-12-07, before Steph's test order)
+## 👉 START HERE — where we left off (2026-12-08)
+
+**Built 2026-12-08 (Jayce: "these emails need to be organized and visually designed around gathering the
+information quickly"). NOT committed yet at time of writing — check `git status`.**
+- **Every email is redesigned** on one shared layout, `mail_design.py`: white header with the MMS logo, gold
+  stripe, a navy band with a status chip + one-line headline, then quick-read tiles (total / who / purpose),
+  label-value facts, product rows WITH PICTURES (the exact colour x logo mockup, the person's rendered business
+  card, the document thumbnail), cost tables and big table-cell buttons (Outlook-safe: tables + inline styles,
+  MSO 600px wrapper; a phone media query trims padding, verified at 375px). **No red anywhere except the
+  ops failure alert** (Jayce: red reads as "something is wrong") — `test_rules.py` enforces it.
+- **Pictures are inline CID attachments** (`Mail.picture()` -> `cid:imgN@mms`; `graph.send_mail(images=...)`
+  adds Graph `fileAttachment` with `isInline`+`contentId`). Each email is <=160 KB. The outbox fallback and the
+  preview swap cids for data URIs (`graph.with_data_uris`).
+- **Approval email**: what (every product's picture, the card front + back exactly as printed) and why
+  (purpose, justification, "Why you": over budget / employee rule) before the Approve / Reject buttons.
+  **Not-approved email** (`_send_rejection`, new — it used to be one line): who reviewed it, the reason they
+  gave, exactly which items, "nothing was charged", and buttons to the store / to email the manager.
+- **Anniversary emails** (`anniversary.email_message`): banner art from `gen_email_art.py`
+  (`assets/email/anniversary.png`, `anniversary_reminder.png`), big gold $75 card, navy button, 3-step
+  "how it works". The reminder's subject says what it is: "you still have $X ... (use it by <date>)".
+- **Personal-card receipts go ONLY to the employee** (Jayce: accounting doesn't need to know about own-card
+  purchases) with no purpose/justification. Anniversary-credit orders still go to accounting as
+  "Personal use" / "Paid from the employee's work-anniversary credit".
+- **`/admin/mailpreview?token=<ADMIN_TOKEN>[&kind=...]`** renders every email from sample data, with
+  To/CC/BCC + subject, sends nothing. `/admin/mailtest?...&send=1` sends the same 8 samples (test mode only).
+- Receipt footer now says "Test order (Gelato DRAFT, Printful DRY): nothing is produced or charged" per vendor
+  on THAT order (it used to always print Gelato's mode); nothing when every vendor is live.
+- **Business-card backs:** the live `/asset/backs/*.png` already decoded to the new line-card links; what
+  Jayce saw was the homepage Cards tile (`assets/tiles/cards.jpg`, built from the old back — rebuilt with
+  `gen_tiles.py cards`). The card page now stamps the back image URLs with `?v=<mtime>` so a browser can't
+  keep showing an old back.
+
+## Earlier: 2026-12-07, before Steph's test order
 
 **Built 2026-12-07 for Steph's test** (managers' meeting changes + Jayce's list):
 - **Purposes** (`app.PURPOSES`, 5): Sales – Customer visit / gift, Sales – Trade show / event,
@@ -231,8 +263,9 @@ python tools/check_printful_combos.py     # live: Printful accepts every size/co
   vendor's order when it didn't. Two orders share a group key (`APRV-…` record in `PENDING_DIR` with a
   `group` list), so ONE Approve/Reject click places/rejects both (`_members()` claims each). Orders placed
   together get ONE combined accounting receipt (`_send_receipts`) listing each vendor order = each card charge.
-- **Personal-card receipts go TO the employee** (it's not reimbursable), cc accounting — the vendor still bills
-  the company card for those goods, so accounting needs it to match that charge to the Stripe deposit. Sent only
+- **Personal-card receipts go TO the employee** (it's not reimbursable). Since 2026-12-08 they NO LONGER cc
+  accounting (Jayce's call), even though the vendor still bills the company card for those goods (the employee
+  repays MMS through Stripe); the archive BCC keeps a copy. Sent only
   after Stripe confirms payment (`_finalize_paid`), or immediately on the no-Stripe demo path. It itemizes every
   part of the charge, any automatic refund, and "Charged to your card" (not the "before sales tax" note).
 - ⚠️ **Catalog swag prices are STALE and understate company-card spend** (found 2026-11-17 via live
@@ -286,7 +319,7 @@ See `.env.example` for the full list. Key ones:
 - **Swag storefront (ecommerce-style):** `/swag` shows only **published** items (`published:true` in `swag_catalog.json` — currently 27: 12 apparel (incl. WOMEN'S polo + tee, long sleeve, 2 quarter-zips) and 15 tradeshow/event items ev1-ev9 (stickers, koozie, magnet, insulated + stainless tumbler, water bottle, journal, mouse pad, golf towel); the mug and the old vendor promo items stay in the catalog but unpublished) as **preview-only** cards (image, name, price, colour dots) that link to a **product detail page** `/swag/product/<id>` (route `swag_product`, `templates/product.html`). ALL customization lives on the PDP: colour swatches, size, and a colour-aware **logo picker**, with a large hero image that **swaps to the exact pre-rendered colour×logo mockup in real time**. Add-to-cart happens on the PDP. Pre-rendered combos live at `assets/products/variants/<id>__<colour-slug>__<logo-key>.png` (see `gen_products.py variants`); `app.py` builds each item's `img_variants` map from the files that exist.
 - **Real costs (item vs shipping) — shown everywhere:** each Printful item's `price` (base size), `price_by_size` (2XL+ genuinely costs more), `ship_first` and `ship_addl` are pulled from the live Printful catalog + a real shipping quote and frozen by **`python gen_products.py costs`**. The storefront, PDP (live per size/qty) and cart all show *item cost + estimated shipping = total MMS pays*. `app.item_unit_cost()` prices the chosen size and `app.estimate_shipping()` mirrors Printful's model (highest first-item rate + additional per extra unit). **The budget is charged goods + shipping** (both are company money). ⚠️ Old prices were guesses and understated reality — the UA polo was listed $28 but costs $50.95. Re-run `costs` whenever Printful pricing changes.
 - **Cards / Documents show REAL cost + shipping + delivery** via `gelato.quote_summary()` and `/api/quote/print` (needs `GELATO_API_KEY` and a non-dry `GELATO_MODE`). The orderer **picks the shipping speed** from the quote's options (see "Hands-off fulfillment" above); with no pick, the cheapest method of `SHIPMENT_METHOD`'s type is used. Receipts carry the real total. All three stores share ONE cart (localStorage `mms_cart_v3`) whose button lives in the **site header** (the Nov 2026 redesign moved it there); `show_cart` only gates the swag budget bar.
-- **Swag:** cart + role-aware **budget** checkout (`budget.py`). Company-card orders place immediately while the user is within their 2-month budget (FSE $250 / employee $100); an order that would exceed the remaining budget routes to the manager for one approval, then places. **Money integrity:** the order total is recomputed server-side from `swag_catalog.json` (`_price_items()` — the client's price/name is never trusted; unknown/unpublished items and invalid colour/size/qty are rejected), and the budget is taken via the atomic `budget.try_reserve()`. **Managers are unlimited.** Spend accrues per user on every placed *and* approved company-card order (personal-card + manager orders never accrue). A budget bar (remaining $ + reset date, or "no limit" for managers) shows on every swag page via `base.html`. Personal card requires a "NOT reimbursable" acknowledgment; its receipt is emailed to the employee (cc accounting); no self-approval. Approvals use HMAC-signed links `/approve/<oid>/<sig>` and `/reject/<oid>/<sig>`.
+- **Swag:** cart + role-aware **budget** checkout (`budget.py`). Company-card orders place immediately while the user is within their 2-month budget (FSE $250 / employee $100); an order that would exceed the remaining budget routes to the manager for one approval, then places. **Money integrity:** the order total is recomputed server-side from `swag_catalog.json` (`_price_items()` — the client's price/name is never trusted; unknown/unpublished items and invalid colour/size/qty are rejected), and the budget is taken via the atomic `budget.try_reserve()`. **Managers are unlimited.** Spend accrues per user on every placed *and* approved company-card order (personal-card + manager orders never accrue). A budget bar (remaining $ + reset date, or "no limit" for managers) shows on every swag page via `base.html`. Personal card requires a "NOT reimbursable" acknowledgment; its receipt is emailed to the employee only; no self-approval. Approvals use HMAC-signed links `/approve/<oid>/<sig>` and `/reject/<oid>/<sig>`.
 - **Personal-card Stripe flow** (`stripe_pay.py`): when `STRIPE_SECRET_KEY` is set, the personal-card path saves the order as `awaiting_payment` and returns a Stripe **hosted Checkout** URL (no card data touches the app). Fulfillment (`_fulfill_swag`) fires only after payment is confirmed, via `_finalize_paid()` — which is **idempotent** and reached two ways: the `checkout.session.completed` webhook (`/api/stripe/webhook`, signature-verified) and a server-side session re-fetch on the success return (`/swag/pay/return`). Cancel → `/swag/pay/cancel`. With no key set, the path falls back to the original demo behavior (places directly, nothing charged).
 - **Fulfillment routing** comes from each item's `fulfillment` field in `swag_catalog.json`:
   - `printful` → apparel; `_fulfill_swag()` resolves the variant by color/size and creates a Printful order. Embroidery items (`decoration:"embroidery"`) automatically add a `thread_colors` option.
@@ -408,6 +441,12 @@ list once verified — the behaviour they added is documented in the sections ab
   marketing's files; `test_cards.LINE_CARDS` pins where each one goes.
 - `branding.py` — the 4 MMS logo variants and a **contrast-driven** logo picker: each logo declares its ink colours and is only offered when EVERY ink clears `MIN_CONTRAST` (2.0) against the garment's REAL hex. ⚠️ Always use `item_logo_options()/item_valid_logo()/item_hex()` (item-aware) — the same display name is a different physical colour per product ("Grey" = #5c5e5d on the UA polo, #cececc on the Bella tee), so deciding from the name alone puts a white logo on a near-white garment. Real hexes are frozen per item as `color_hex` by `gen_products.py printspec`. Also holds print-file URLs and embroidery thread palettes, print-file URLs, embroidery thread palettes, and colour chips (single source of truth for the logo picker + fulfillment).
 - `anniversary.py` — work-anniversary credit: window math, locked ledger (`try_spend`/`release`), hire-date cache, the daily email `sweep()`. `test_anniversary.py` covers it.
+- `mail_design.py` — the ONE layout every email uses (blocks: tiles, facts, quote, note, items, costs, buttons,
+  hero, big_amount, steps; `page()` wraps them). Build an email with `m = Mail()`, add pictures via
+  `m.picture(key, make_bytes)`, return `{subject, html, images, to, cc, bcc}` and send with `app._send()`.
+  Escape anything a person typed with `md.esc()`. Never use brand red for emphasis (test_rules checks).
+  `gen_email_art.py` draws the anniversary banners into `assets/email/`. The email builders live in `app.py`
+  (`_approval_message`, `_rejection_message`, `_receipt_message`, `_ops_message`, `_sample_messages`).
 - `budget.py` — per-user swag budget: bimonthly calendar periods, per-role amounts, and the spend store. **`try_reserve()` is the only safe way to spend** — it check-and-accrues in ONE file-locked step (gunicorn runs multiple workers, so a plain `spent()` then `add_spend()` would let concurrent orders overspend). `release()` refunds a reservation if fulfillment fails; `add_spend()` (locked) is for manager-approved over-budget orders. Writes are fsync'd + atomically replaced.
 - **Print accuracy (preview == printed garment):** each Printful item's `printful.print_placement` + `printful.print_position` in `swag_catalog.json` are **frozen** by `gen_products.py printspec` using `printful_mockups.print_spec()` — the same values the storefront mockups were rendered with — and `_fulfill_swag()` sends exactly those on the order. ⚠️ Never send `{"type":"default"}` with no position: Printful then auto-fits the artwork to the WHOLE print area (a 12" tee print where the preview showed 7.7"). Print size per item is `printful.print_fill` (fraction of the print-area width) and was maximised against Printful's real limits. ⚠️ **Cylinders (tumblers/bottle) cannot grow horizontally** — their `default` print area spans the FULL circumference, so a wide logo curves off the visible face and clips. They instead use a **vertical logo** (`print_style:"vertical"` + `logo_rotate:true`) sized by print-area HEIGHT, printed from the pre-rotated files in `assets/print/rot/` (regenerate with the rotate snippet in gen_products history; `branding.item_logo_url()` returns the rotated path so the ORDER and the mockup use the same file). Non-garment goods also set `printful.print_style` in the catalog (`flat` sticker/magnet/mouse pad, `wrap` tumbler/bottle, `cover` journal/towel, `front` tote) because Printful's `default` placement alone can't distinguish a mug wrap from a flat mouse pad. Re-run `printspec` if placements change, and `python test_print_accuracy.py` to verify.
 - `test_print_accuracy.py` — 302 offline assertions that the order payload's placement/position/logo/threads match the previewed spec for every published colour×logo combo.

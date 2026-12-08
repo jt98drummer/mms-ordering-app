@@ -69,8 +69,9 @@ app._alert_ops = lambda o, what, detail, placed=False: ALERTS.append(o.get("oid"
 MAILS = []
 
 
-def _fake_mail(subject, html, to, cc=None, bcc=None, sender=None):
-    MAILS.append({"subject": subject, "html": html, "to": list(to or []), "cc": list(cc or [])})
+def _fake_mail(subject, html, to, cc=None, bcc=None, sender=None, images=None):
+    MAILS.append({"subject": subject, "html": html, "to": list(to or []), "cc": list(cc or []),
+                  "images": list(images or [])})
     return True, "sent"
 
 
@@ -237,7 +238,8 @@ st, j = co([TEE])
 check("the swag alone goes through on the credit", [x["status"] for x in j.get("orders", [])], ["placed"])
 rc = [m for m in MAILS if m["subject"].startswith("[MMS Order]")]
 check("...and accounting's receipt says Personal use",
-      bool(rc) and "<td style=\"padding:5px 10px\" colspan=\"2\">Personal use</td>" in rc[0]["html"], True)
+      bool(rc) and ">Personal use<" in rc[0]["html"]
+      and "Paid from the employee&#x27;s work-anniversary credit" in rc[0]["html"], True)
 MAILS.clear()
 st, j = co([CARD], payment="company")
 check("then the cards go as their own company order (employee: approval)",

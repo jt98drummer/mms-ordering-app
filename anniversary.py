@@ -24,7 +24,10 @@ workers, so "is there room?" then "take it" as two steps could overspend).
 """
 import os, json, time, datetime
 import config, graph
+import mail_design as md
 from budget import _FileLock
+
+ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "email")   # gen_email_art.py
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -228,36 +231,67 @@ def _first(name):
     return (name or "").split(" ")[0] or "there"
 
 
-def email_for(kind, name, st):
-    """(subject, html) for the 'credit is open' or 'expiring soon' email."""
+def email_message(kind, name, st):
+    """The 'credit is open' (kind "start") or 'use it soon' (kind "reminder") email:
+    {"subject", "html", "images"}. Celebratory and on-brand (Jayce, 2026-12-08): a
+    banner picture, the amount large in gold, one navy button. No red anywhere:
+    red reads as "something is wrong"."""
+    m = md.Mail()
     shop = config.PUBLIC_BASE_URL.rstrip("/") + "/swag"
     amt = "$%.2f" % st["remaining"] if st["remaining"] % 1 else "$%d" % st["remaining"]
-    btn = ('<p style="margin:18px 0"><a href="%s" style="background:#c8102e;color:#fff;padding:11px 20px;'
-           'border-radius:8px;text-decoration:none;font-weight:700">Shop the MMS store</a></p>' % shop)
-    how = ("At checkout, pick <b>Anniversary credit</b>. It pays for the items and MMS pays shipping and tax. "
-           "You don't need approval, and you can spread it over more than one order.")
+    first, last_day = md.esc(_first(name)), st["last_day_h"]
+    how = [md.heading("How it works"),
+           md.steps([("Pick your gear", "Shirts, hats, drinkware and more in the MMS store."),
+                     ("Pay with your credit", "At checkout choose <b>Anniversary credit</b>. "
+                                              "No approval needed."),
+                     ("MMS covers the rest", "The credit pays for the items. MMS pays shipping and tax.")])]
     if kind == "start":
+        years = st["years"]
         subj = "Happy work anniversary, %s! You have %s to spend in the MMS store" % (_first(name), amt)
-        lead = ("<h2 style='color:#1e2d3b;margin:0 0 8px'>Happy %d-year work anniversary, %s!</h2>"
-                "<p>Thanks for all you do. You have <b>%s</b> to spend on whatever you like in the MMS "
-                "swag store, and MMS is paying.</p>"
-                % (st["years"], _first(name), amt))
+        pic = m.picture("anniversary", lambda: md.png_file(os.path.join(ART, "anniversary.png")))
+        blocks = [md.hero(pic, "Happy work anniversary!", 220),
+                  md.text("Happy %d-year work anniversary, %s!" % (years, first), size=25, colour=md.NAVY,
+                          weight=800, align="center", pad="26px 28px 6px"),
+                  md.text("Thank you for %d year%s with Miller Mechanical Specialties. "
+                          "To celebrate, MMS is giving you" % (years, "" if years == 1 else "s"),
+                          colour=md.MUTED, align="center", pad="0 28px 14px"),
+                  md.big_amount(amt, "to spend in the MMS store", "Use it by <b>%s</b>" % last_day),
+                  md.buttons([("Shop the MMS store", shop, "primary")], align="center")] + how + [
+                  md.note("<b>Use it by %s.</b> It's use it or lose it: anything left after that day "
+                          "expires. You can spread it over more than one order." % last_day, "gift"),
+                  md.spacer(10)]
+        pre = "MMS is giving you %s to spend in the MMS store. Use it by %s." % (amt, last_day)
     else:
-        subj = "Reminder: your %s anniversary credit expires %s" % (amt, st["last_day_h"])
-        lead = ("<h2 style='color:#1e2d3b;margin:0 0 8px'>Your anniversary credit expires soon</h2>"
-                "<p>Hi %s, you still have <b>%s</b> to spend in the MMS swag store. It's good for "
-                "<b>%d more day%s</b>.</p>" % (_first(name), amt, st["days_left"],
-                                               "" if st["days_left"] == 1 else "s"))
-    html = ("<div style='font-family:Arial,sans-serif;color:#22303c;max-width:600px'>%s"
-            "<p style='background:#fdecee;border:1px solid #f3c2c9;color:#8a1020;padding:10px 14px;"
-            "border-radius:8px'><b>Use it by %s.</b> It's use it or lose it, so anything left after that "
-            "day expires.</p><p>%s</p>%s</div>" % (lead, st["last_day_h"], how, btn))
-    return subj, html
+        n = st["days_left"]
+        left = "%d more day%s" % (n, "" if n == 1 else "s")
+        subj = ("Reminder: you still have %s of work-anniversary credit to spend in the MMS store "
+                "(use it by %s)" % (amt, last_day))
+        pic = m.picture("anniversary-reminder", lambda: md.png_file(os.path.join(ART, "anniversary_reminder.png")))
+        blocks = [md.hero(pic, "Your anniversary gift is still waiting", 220),
+                  md.text("%s, you still have %s to spend" % (first, amt), size=25, colour=md.NAVY,
+                          weight=800, align="center", pad="26px 28px 6px"),
+                  md.text("Your work-anniversary credit is good for <b>%s</b>, until %s. "
+                          "Anything left after that expires." % (left, last_day),
+                          colour=md.MUTED, align="center", pad="0 28px 4px"),
+                  md.tiles([("Credit left", amt, "for items in the MMS store"),
+                            ("Time left", "%d day%s" % (n, "" if n == 1 else "s"), "use it by %s" % last_day)]),
+                  md.buttons([("Use my credit in the MMS store", shop, "primary")], align="center")] + how + [
+                  md.spacer(6)]
+        pre = "You have %s left to spend, %s. Use it by %s." % (amt, left, last_day)
+    html = md.page(m, "gift", "Work anniversary", "", "", blocks, band=False, preheader=pre,
+                   foot="You're getting this because it's your work-anniversary month at MMS.")
+    return {"subject": subj, "html": html, "images": m.images}
+
+
+def email_for(kind, name, st):
+    """(subject, html) of email_message() (what the tests read)."""
+    msg = email_message(kind, name, st)
+    return msg["subject"], msg["html"]
 
 
 def _send(kind, user, st):
-    subj, html = email_for(kind, user.get("name"), st)
-    ok, _ = graph.send_mail(subj, html, [user["email"]])
+    msg = email_message(kind, user.get("name"), st)
+    ok, _ = graph.send_mail(msg["subject"], msg["html"], [user["email"]], images=msg["images"])
     return ok
 
 
