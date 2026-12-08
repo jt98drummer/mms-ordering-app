@@ -5,7 +5,7 @@ Handoff/context file for continuing this project in Claude Code. Keep it updated
 ## 👉 START HERE — where we left off (2026-12-08)
 
 **Built 2026-12-08 (Jayce: "these emails need to be organized and visually designed around gathering the
-information quickly"). NOT committed yet at time of writing — check `git status`.**
+information quickly"). Committed + pushed to main as 7bca37e; needs a Render Manual Deploy.**
 - **Every email is redesigned** on one shared layout, `mail_design.py`: white header with the MMS logo, gold
   stripe, a navy band with a status chip + one-line headline, then quick-read tiles (total / who / purpose),
   label-value facts, product rows WITH PICTURES (the exact colour x logo mockup, the person's rendered business
