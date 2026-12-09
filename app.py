@@ -2295,28 +2295,76 @@ def admin_mailtest():
     can confirm each kind arrives. It only runs while email test mode is on
     (MAIL_REDIRECT_TO), so no sample can ever reach a real person. The samples'
     Approve / Reject buttons open "order not found": there is no real order.
-    (/admin/mailpreview shows the same samples in the browser, sending nothing.)"""
-    if request.args.get("token") != os.environ.get("ADMIN_TOKEN", "mms-discover"):
+    (/admin/mailpreview shows the same samples in the browser and has the Send button.)
+
+    &send=1&kind=<key> sends ONE sample and says exactly why if it wasn't sent.
+    &send=1 alone opens the preview page's sender, which sends them one request
+    each: all 8 in one request (with their pictures) could pass gunicorn's 30 s
+    limit on Render's free tier, and a killed request reports nothing."""
+    tok = request.args.get("token")
+    if tok != os.environ.get("ADMIN_TOKEN", "mms-discover"):
         abort(403)
     listing = [{"key": k, "email": d} for k, d in MAIL_SAMPLES]
     if not config.MAIL_REDIRECT_TO:
-        return jsonify(ok=False, sent=False, would_send=listing,
-                       error="Email test mode is off. Set MAIL_REDIRECT_TO in Render (e.g. to the "
-                             "marketing mailbox) first: samples are only sent while every email is redirected.")
+        return jsonify(ok=False, sent=False, would_send=listing, error=MAILTEST_OFF)
     if request.args.get("send") != "1":
         return jsonify(ok=True, sent=False, redirect_to=config.MAIL_REDIRECT_TO, mail_mode=config.MAIL_MODE,
-                       sender=config.MAIL_SENDER, would_send=listing, how="add &send=1 to send them")
-    out = {}
-    for key, build in _sample_messages().items():
-        try:
-            sent, detail = _send(build())
-        except Exception as e:
-            app.logger.exception("sample email %s failed", key)
-            sent, detail = False, str(e)
-        out[key] = {"sent": bool(sent), "detail": "" if sent else str(detail)}
-    return jsonify(ok=all(v["sent"] for v in out.values()), redirect_to=config.MAIL_REDIRECT_TO,
-                   sender=config.MAIL_SENDER, results=out,
-                   check="Each of these should now be in %s, subject starting [TEST]." % config.MAIL_REDIRECT_TO)
+                       sender=config.MAIL_SENDER, would_send=listing,
+                       how="open /admin/mailpreview?token=... and press Send all")
+    kind = request.args.get("kind")
+    if not kind:
+        from urllib.parse import quote
+        return redirect("/admin/mailpreview?token=%s&send=1" % quote(tok, safe=""))
+    builders = _sample_messages()
+    if kind not in builders:
+        return jsonify(ok=False, sent=False, key=kind, detail="There is no sample email called %r." % kind), 404
+    subject = ""
+    try:
+        msg = builders[kind]()
+        subject = msg["subject"]
+        sent, detail = _send(msg)
+    except Exception as e:
+        app.logger.exception("sample email %s failed", kind)
+        sent, detail = False, "Building or sending it failed: %s" % e
+    return jsonify(ok=bool(sent), sent=bool(sent), key=kind, subject=subject, redirect_to=config.MAIL_REDIRECT_TO,
+                   detail="" if sent else str(detail))
+
+
+MAILTEST_OFF = ("Email test mode is off. Set MAIL_REDIRECT_TO in Render (e.g. to the marketing mailbox) "
+                "first: samples are only sent while every email is redirected.")
+
+
+def _mailtest_sender(tok, asked):
+    """The Send-all box on the preview list: sends each sample in its own request
+    (see admin_mailtest) and shows sent / the exact reason next to each email.
+    Sending starts only on a click, so reloading the page can't send them twice."""
+    if not config.MAIL_REDIRECT_TO:
+        return ('<div style="background:#F5F7F9;border:1px solid #E3E7EB;border-radius:8px;padding:14px 16px;'
+                'margin:0 0 18px"><b>Sending is off.</b> %s</div>' % md.esc(MAILTEST_OFF))
+    data = json.dumps({"tok": tok, "kinds": [k for k, _d in MAIL_SAMPLES],
+                       "to": config.MAIL_REDIRECT_TO}).replace("</", "<\\/")
+    return (
+        '<div style="background:#FFF8D9;border:1px solid #E8CF6A;border-radius:8px;padding:14px 16px;margin:0 0 18px">'
+        '<b>Send all %d to %s</b> (test mode: nobody else gets them; subjects start with [TEST]).%s<br>'
+        '<button id="sendall" onclick="sendAll(this)" style="margin-top:10px;font:600 15px Segoe UI,Arial,sans-serif;'
+        'background:#1D2D3B;color:#fff;border:0;border-radius:6px;padding:10px 18px;cursor:pointer">'
+        'Send all %d now</button> <span id="sum" style="margin-left:10px;font-weight:600"></span></div>'
+        '<script>const MT=%s;'
+        'async function sendAll(b){b.disabled=true;b.textContent="Sending...";let ok=0;'
+        'for(const k of MT.kinds){const el=document.getElementById("st-"+k);el.style.color="#5F6B76";'
+        'el.textContent="sending...";let msg="";'
+        'try{const r=await fetch("/admin/mailtest?token="+encodeURIComponent(MT.tok)+"&send=1&kind="+k);'
+        'let j=null;try{j=await r.json()}catch(e){}'
+        'if(j&&j.sent){ok++;el.style.color="#2E7D32";el.textContent="\\u2713 sent";continue}'
+        'msg=j?(j.detail||j.error||"no reason given"):("the server answered HTTP "+r.status+'
+        '(r.status>=500?" (it may have run out of time)":""))}'
+        'catch(e){msg="no answer from the server ("+e+")"}'
+        'el.style.color="#B3261E";el.textContent="\\u2717 NOT sent: "+msg}'
+        'document.getElementById("sum").textContent=ok+" of "+MT.kinds.length+" sent to "+MT.to+'
+        '(ok?". Check that inbox.":".");b.disabled=false;b.textContent="Send all again"}'
+        '</script>'
+        % (len(MAIL_SAMPLES), md.esc(config.MAIL_REDIRECT_TO),
+           ' <b>Press the button to send them.</b>' if asked else "", len(MAIL_SAMPLES), data))
 
 
 @app.route("/admin/mailpreview")
@@ -2328,13 +2376,15 @@ def admin_mailpreview():
         abort(403)
     kind = request.args.get("kind")
     samples = _sample_messages()
-    links = "".join('<li><a href="/admin/mailpreview?token=%s&kind=%s">%s</a></li>'
-                    % (md.esc(tok), k, md.esc(d)) for k, d in MAIL_SAMPLES)
+    links = "".join('<li style="margin:0 0 6px"><a href="/admin/mailpreview?token=%s&kind=%s">%s</a> '
+                    '<span id="st-%s" style="font-weight:600"></span></li>'
+                    % (md.esc(tok), k, md.esc(d), k) for k, d in MAIL_SAMPLES)
     if kind not in samples:
         return ('<html><head><meta name="viewport" content="width=device-width,initial-scale=1">'
                 '<title>Email previews</title></head><body style="font-family:Segoe UI,Arial,sans-serif;'
-                'padding:24px;color:%s"><h2>Email previews</h2><p>Every email the app sends, with sample data. '
-                'Nothing is sent from this page.</p><ol>%s</ol></body></html>' % (md.INK, links))
+                'padding:24px;color:%s;max-width:900px"><h2>Email previews</h2><p>Every email the app sends, '
+                'with sample data. Click one to see it; viewing sends nothing.</p>%s<ol>%s</ol></body></html>'
+                % (md.INK, _mailtest_sender(tok, request.args.get("send") == "1"), links))
     msg = samples[kind]()
     who = " &middot; ".join("<b>%s:</b> %s" % (k, md.esc(", ".join(x for x in msg.get(f) or [] if x)))
                             for k, f in (("To", "to"), ("CC", "cc"), ("BCC", "bcc")) if any(msg.get(f) or []))

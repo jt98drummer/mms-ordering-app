@@ -4,7 +4,7 @@ Microsoft Graph helpers (app-only / client-credentials):
   - get_manager_email(): resolve a user's manager (needs application User.Read.All)
 When Graph is unavailable, emails are written to files/outbox/ so nothing is lost.
 """
-import os, json, time, datetime, base64
+import os, json, time, datetime, base64, logging
 import config
 
 try:
@@ -12,11 +12,13 @@ try:
 except Exception:
     msal, requests = None, None
 
-_cache = {"tok": None, "exp": 0}
+_cache = {"tok": None, "exp": 0, "err": ""}
+log = logging.getLogger("graph")
 
 
 def _app_token():
     if not (msal and requests and config.AUTH_ENABLED):
+        _cache["err"] = "Microsoft 365 app credentials (MS_TENANT_ID / MS_CLIENT_ID / MS_CLIENT_SECRET) aren't set"
         return None
     if _cache["tok"] and _cache["exp"] > time.time() + 60:
         return _cache["tok"]
@@ -27,8 +29,21 @@ def _app_token():
     if "access_token" in res:
         _cache["tok"] = res["access_token"]
         _cache["exp"] = time.time() + int(res.get("expires_in", 3600))
+        _cache["err"] = ""
         return _cache["tok"]
+    _cache["err"] = "Microsoft sign-in refused the app: %s" % (
+        res.get("error_description") or res.get("error") or "no reason given")[:300]
     return None
+
+
+def _graph_error(r):
+    """Graph's own reason for refusing a request, e.g. 'HTTP 403 ErrorAccessDenied: ...'."""
+    try:
+        e = r.json().get("error") or {}
+        why = "%s: %s" % (e.get("code", ""), e.get("message", ""))
+    except Exception:
+        why = (r.text or "")[:300]
+    return "HTTP %s %s" % (r.status_code, why.strip(": ")[:400].rstrip(". "))
 
 
 def with_data_uris(html, images):
@@ -69,6 +84,8 @@ def redirect(subject, html, to, cc, bcc):
 
 def send_mail(subject, html, to, cc=None, bcc=None, sender=None, images=None):
     """Returns (sent: bool, detail). Falls back to outbox file when Graph unavailable.
+    When not sent, detail says WHY (Graph's own error when it refused) and where the
+    copy was saved — it used to be only the saved file's path, which hid the reason.
     images: the email's inline pictures, [{"cid", "name", "type", "bytes"}] (see
     mail_design.Mail), referenced in the HTML as src="cid:<cid>"."""
     to = [t for t in (to or []) if t]
@@ -76,9 +93,17 @@ def send_mail(subject, html, to, cc=None, bcc=None, sender=None, images=None):
     bcc = [b for b in (bcc or []) if b]
     subject, html, to, cc, bcc = redirect(subject, html, to, cc, bcc)
     sender = sender or config.MAIL_SENDER
-    tok = _app_token() if config.MAIL_MODE in ("auto", "send") else None
+
+    def not_sent(why, saved_subject=subject):
+        path = _save_outbox(saved_subject, html, to, cc, images)
+        log.warning("email not sent (%s): %s", subject[:120], why)
+        return False, "%s. A copy was saved to %s" % (why, path)
+
+    if config.MAIL_MODE not in ("auto", "send"):
+        return not_sent("MAIL_MODE is '%s', so email is switched off" % config.MAIL_MODE)
+    tok = _app_token()
     if not tok:
-        return False, _save_outbox(subject, html, to, cc, images)
+        return not_sent(_cache["err"] or "couldn't get a Microsoft Graph token")
     payload = {"message": {
         "subject": subject,
         "body": {"contentType": "HTML", "content": html},
@@ -98,9 +123,10 @@ def send_mail(subject, html, to, cc=None, bcc=None, sender=None, images=None):
                           data=json.dumps(payload), timeout=30)
         if r.status_code in (200, 202):
             return True, "sent"
-        return False, _save_outbox("%s [graph %s]" % (subject, r.status_code), html, to, cc, images)
+        return not_sent("Microsoft Graph refused it from %s (%s)" % (sender, _graph_error(r)),
+                        "%s [graph %s]" % (subject, r.status_code))
     except Exception as e:
-        return False, _save_outbox("%s [err %s]" % (subject, e), html, to, cc, images)
+        return not_sent("couldn't reach Microsoft Graph (%s)" % e, "%s [err]" % subject)
 
 
 def get_manager_email(user):

@@ -5,7 +5,8 @@ Handoff/context file for continuing this project in Claude Code. Keep it updated
 ## 👉 START HERE — where we left off (2026-12-08)
 
 **Built 2026-12-08 (Jayce: "these emails need to be organized and visually designed around gathering the
-information quickly"). Committed + pushed to main as 7bca37e; needs a Render Manual Deploy.**
+information quickly"). Committed + pushed to main as 7bca37e, plus the Send-all / "why it wasn't sent"
+follow-up after it; the follow-up needs a Render Manual Deploy.**
 - **Every email is redesigned** on one shared layout, `mail_design.py`: white header with the MMS logo, gold
   stripe, a navy band with a status chip + one-line headline, then quick-read tiles (total / who / purpose),
   label-value facts, product rows WITH PICTURES (the exact colour x logo mockup, the person's rendered business
@@ -26,7 +27,16 @@ information quickly"). Committed + pushed to main as 7bca37e; needs a Render Man
   purchases) with no purpose/justification. Anniversary-credit orders still go to accounting as
   "Personal use" / "Paid from the employee's work-anniversary credit".
 - **`/admin/mailpreview?token=<ADMIN_TOKEN>[&kind=...]`** renders every email from sample data, with
-  To/CC/BCC + subject, sends nothing. `/admin/mailtest?...&send=1` sends the same 8 samples (test mode only).
+  To/CC/BCC + subject. Its list page has a **Send all 8** button (test mode only; sends only on a click) that
+  sends each sample in its OWN request (`/admin/mailtest?...&send=1&kind=<key>`) and shows sent / the exact
+  reason next to each. `/admin/mailtest?...&send=1` with no kind redirects there. Why one request each: the
+  first redesigned send from the live site sent nothing (2026-12-08, cause not seen — the page only said
+  where the copy was saved), and 8 emails with pictures in one request could pass gunicorn's 30 s timeout.
+  Jayce later confirmed the old one-request `mailtest&send=1` DID work on the 7bca37e deploy (most likely
+  the first try was the preview link, which never sends); the Send-all page + reasons were pushed anyway.
+- **`graph.send_mail` now says WHY a mail wasn't sent** (MAIL_MODE off / no token + Microsoft's reason /
+  Graph's own HTTP status, error code and message), logged and returned as `detail`, plus where the copy
+  was saved. It used to return only the saved file's path. Receipts keep it as `receipt_detail`.
 - Receipt footer now says "Test order (Gelato DRAFT, Printful DRY): nothing is produced or charged" per vendor
   on THAT order (it used to always print Gelato's mode); nothing when every vendor is live.
 - **Business-card backs:** the live `/asset/backs/*.png` already decoded to the new line-card links; what

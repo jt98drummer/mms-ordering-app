@@ -191,17 +191,51 @@ def _capture(subject, html, to, cc=None, bcc=None, sender=None, images=None):
 
 graph.send_mail = _capture
 TOK = os.environ.get("ADMIN_TOKEN", "mms-discover")
-j = c.get("/admin/mailtest?token=%s&send=1" % TOK).get_json()
-check("sends one sample of each of the %d emails" % len(app.MAIL_SAMPLES),
-      (j.get("ok"), sorted(j.get("results") or {}), len(SENT)),
-      (True, sorted(k for k, _d in app.MAIL_SAMPLES), len(app.MAIL_SAMPLES)))
+r_ = c.get("/admin/mailtest?token=%s&send=1" % TOK)
+check("&send=1 with no kind opens the preview page's sender (8 in ONE request could pass gunicorn's 30 s)",
+      (r_.status_code, r_.headers.get("Location", "").endswith("/admin/mailpreview?token=%s&send=1" % TOK), len(SENT)),
+      (302, True, 0))
+pg_ = c.get("/admin/mailpreview?token=%s&send=1" % TOK).get_data(as_text=True)
+check("...which has a Send-all button and a status slot per email, and sends nothing until it's clicked",
+      ("Send all %d now" % len(app.MAIL_SAMPLES) in pg_, all('id="st-%s"' % k in pg_ for k, _d in app.MAIL_SAMPLES),
+       len(SENT)), (True, True, 0))
+res_ = {k: c.get("/admin/mailtest?token=%s&send=1&kind=%s" % (TOK, k)).get_json() for k, _d in app.MAIL_SAMPLES}
+check("sends one sample of each of the %d emails, one request each" % len(app.MAIL_SAMPLES),
+      ([k for k, v in res_.items() if not v.get("sent")], len(SENT)), ([], len(app.MAIL_SAMPLES)))
 check("...every one ONLY to the test mailbox, marked [TEST]",
       {(t, cc_, b, s.startswith("[TEST] ")) for s, t, cc_, b in SENT}, {(("marketing@test",), (), (), True)})
+check("an unknown sample is a 404, not a crash",
+      c.get("/admin/mailtest?token=%s&send=1&kind=nope" % TOK).status_code, 404)
 config.MAIL_REDIRECT_TO = ""
 SENT.clear()
-j = c.get("/admin/mailtest?token=%s&send=1" % TOK).get_json()
+j = c.get("/admin/mailtest?token=%s&send=1&kind=approval_request" % TOK).get_json()
 check("with test mode off it refuses to send any sample", (j.get("ok"), j.get("sent"), len(SENT)), (False, False, 0))
+check("...and the preview page says sending is off instead of offering the button",
+      "Sending is off." in c.get("/admin/mailpreview?token=%s" % TOK).get_data(as_text=True), True)
 graph.send_mail = _real_send
+
+print("\n=== A MAIL THAT ISN'T SENT SAYS WHY (it used to say only where the copy was saved) ===")
+
+
+class _Refused:
+    status_code = 403
+    text = ""
+
+    def json(self):
+        return {"error": {"code": "ErrorAccessDenied", "message": "Access is denied. Check credentials."}}
+
+
+_mode, _tok, _post = config.MAIL_MODE, graph._app_token, graph.requests.post
+config.MAIL_MODE = "off"
+ok_, why_ = graph.send_mail("S", "<p>x</p>", ["a@x"])
+check("mail switched off -> says MAIL_MODE is off", (ok_, "MAIL_MODE is 'off'" in why_), (False, True))
+config.MAIL_MODE = "auto"
+graph._app_token = lambda: "tok"
+graph.requests.post = lambda *a, **k: _Refused()
+ok_, why_ = graph.send_mail("S", "<p>x</p>", ["a@x"])
+check("Graph refuses -> Graph's own code + message (and the saved copy)",
+      (ok_, "HTTP 403 ErrorAccessDenied: Access is denied" in why_, "saved to" in why_), (False, True, True))
+config.MAIL_MODE, graph._app_token, graph.requests.post = _mode, _tok, _post
 
 print("\n=== EMAILS: READ AT A GLANCE, WITH PICTURES, NO ALARM RED (Jayce, 2026-12-08) ===")
 import re                                                         # noqa: E402
