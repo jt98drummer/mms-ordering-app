@@ -50,8 +50,10 @@ def store_id():
 def create_order(items, recipient):
     """items: [{variant_id, quantity, files:[{url}]}]. Honors config.PRINTFUL_MODE."""
     mode = config.PRINTFUL_MODE
-    if mode == "dry" or not config.PRINTFUL_API_KEY:
+    if mode == "dry":
         return 0, {"mode": "dry", "note": "No Printful call made.", "items": items}
+    if not config.PRINTFUL_API_KEY:      # draft/live with no key must FAIL, never pass as a dry run
+        return 0, {"error": "PRINTFUL_API_KEY is not set, so nothing was sent to Printful"}
     payload = {"recipient": recipient, "items": items, "confirm": (mode == "live")}
     hdrs = _headers()
     sid = store_id()

@@ -34,12 +34,22 @@ function ogroups(){ return split(orderItems()); }
 function heldPrint(){ const g=groups(); return personalPm() && (g.card.length+g.doc.length)>0; }
 function personalAvail(){ return annivOn() || PERSONAL!=='off'; }
 function swagGoods(){ return groups().swag.reduce((s,i)=>s+(i.price||0)*(i.qty||1),0); }
+// Same math as app.estimate_shipping(): each vendor ships (and bills) its own package.
+// Rates + groups come from the server (SHIP_INFO), not from what the browser saved.
+const SHIP_INFO={{ ship_info|tojson }};
 function swagShip(){
-  const sw=groups().swag; if(!sw.length) return 0;
-  let first=0, addl=0, units=0;
-  sw.forEach(i=>{ first=Math.max(first, i.ship_first||0); units+=(i.qty||1); addl+=(i.ship_addl||0)*(i.qty||1); });
-  const top=sw.reduce((m,i)=>(i.ship_first||0)>(m.ship_first||0)?i:m, sw[0]);
-  return first + Math.max(0, units-1)*(top.ship_addl||0);
+  const by={};
+  groups().swag.forEach(i=>{
+    const s=SHIP_INFO[i.id]||{g:i.ship_group||'', f:i.ship_first||0, a:i.ship_addl||0};
+    (by[s.g]=by[s.g]||[]).push({q:i.qty||1, f:s.f||0, a:s.a||0});
+  });
+  let total=0;
+  Object.values(by).forEach(its=>{
+    const lead=its.reduce((m,i)=>i.f>m.f?i:m, its[0]);
+    total+=lead.f;
+    its.forEach(i=>{ total+=Math.max(0, i.q-(i===lead?1:0))*i.a; });
+  });
+  return total;
 }
 
 function lineRow(it, idx){

@@ -2,7 +2,39 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — where we left off (2026-12-08)
+## 👉 START HERE — 2026-12-10: getting ready for Steph's LIVE smoke test
+
+Jayce: Steph orders the smallest/cheapest item of each kind, for real (live vendors, delivered),
+approval email to her manager, receipt to accounting. "We cannot afford to have any mistakes."
+**Checked live (read-only, nothing ordered):** Gelato quote for 25 cards + 1 single-sided document =
+$15.16 with Standard shipping; Printful accepts all 125 size/colour/logo combos and none of the 37 prices
+changed (`tools/check_printful_combos.py`, `tools/refresh_prices.py`); all 15 Printify products exist and
+print the promised logo per colour (`tools/check_printify_products.py`, new). It found 3 sold-out
+combos (mm1014 Deep Black XS, j763 Black M + Duck Brown S), now removed from the catalog.
+**Fixed before the live test (not pushed until Jayce says so):**
+- **Approve / Reject links no longer act on a visit.** MMS mail goes through Microsoft Defender Safe
+  Links (seen in Jayce's inbox), and scanners open the links in an email, which could approve or reject an
+  order nobody looked at. A link now opens a page with the order + ONE button (`_decision_page`); only the
+  button's POST acts. Tests POST; test_fulfillment checks a GET of both links changes nothing.
+- **`gunicorn.conf.py`: timeout 120 s** (gunicorn's default is 30). Approving a 3-vendor order (Gelato +
+  Printful + Printify's wait-then-release + card PDF + receipt with pictures) runs in one request on a
+  0.1-CPU free instance; a kill half way leaves some vendors ordered and no receipt. Gunicorn 22 reads
+  ./gunicorn.conf.py on its own, so the Render start command is unchanged.
+- **A vendor in draft/live with NO API key now fails** (it used to fall back to a silent dry run that
+  looked "placed" while nothing reached Printful/Printify).
+- **`/health` now shows each vendor's mode + whether its key is set** (never the key), Stripe on/off,
+  anniversary emails, mail mode. Before a live order it should read every vendor `{"mode":"live","key":true}`
+  and `email_test_mode:false`.
+- **Swag shipping is estimated per vendor shipment** (`ship_group`: printful / printify:<provider>), then
+  summed. A Printful can cooler + a Printify polo is two packages and two first-item charges ($10.08); it
+  used to be estimated as one ($6.38), understating receipts and FSE budget spend. `cart.html` does the same
+  math with the server's current rates (`SHIP_INFO`), so old browser carts show the right number too.
+**Approver = the manager on the person's Entra profile, read ONCE at sign-in** (`auth.callback` ->
+`graph.get_manager_email`); none set -> `NOTIFY_EMAIL` (Jayce). Role: no app role = Employee (approval on
+every company-card order); FSE/Manager = no approval email for a small order. The approval email CCs
+`NOTIFY_EMAIL`. The receipt goes to `ACCOUNTING_EMAIL`, CC the orderer.
+
+## Earlier: 2026-12-08
 
 **Built 2026-12-08 (Jayce: "these emails need to be organized and visually designed around gathering the
 information quickly"). Committed + pushed to main as 7bca37e, plus the Send-all / "why it wasn't sent"

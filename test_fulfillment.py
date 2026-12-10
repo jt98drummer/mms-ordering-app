@@ -182,7 +182,7 @@ check("employee print order pending", j["orders"][0]["status"], "pending")
 link = "/approve/%s/%s" % (oid, app._sig(oid))
 PLACED.clear()
 results = []
-ts = [threading.Thread(target=lambda: results.append(app.app.test_client().get(link).get_data(as_text=True)))
+ts = [threading.Thread(target=lambda: results.append(app.app.test_client().post(link).get_data(as_text=True)))
       for _ in range(4)]
 [t.start() for t in ts]; [t.join() for t in ts]
 check("4 simultaneous approve clicks -> exactly ONE Gelato order", len(PLACED), 1)
@@ -191,7 +191,7 @@ check("approved order kept the picked shipping", PLACED[0]["shipmentMethodUid"] 
 check("one 'Approved' page, the rest 'Already'",
       sorted("Approved" in r and "Already" not in r for r in results), [False, False, False, True])
 check("reject after approve is refused",
-      "Already" in c.get("/reject/%s/%s" % (oid, app._sig(oid))).get_data(as_text=True), True)
+      "Already" in c.post("/reject/%s/%s" % (oid, app._sig(oid))).get_data(as_text=True), True)
 
 # approved FSE over-budget swag where the vendor rejects -> no budget accrual
 as_user("fse2@mms.com", "fse")
@@ -201,7 +201,7 @@ sw = next(o for o in j["orders"] if o["kind"] == "swag")
 check("over-budget swag pending", sw["status"], "pending")
 app._fulfill_swag = lambda o: (_ for _ in ()).throw(RuntimeError("vendor down"))
 ALERTS.clear()
-page = c.get("/approve/%s/%s" % (sw["order_id"], app._sig(sw["order_id"]))).get_data(as_text=True)
+page = c.post("/approve/%s/%s" % (sw["order_id"], app._sig(sw["order_id"]))).get_data(as_text=True)
 check("approver told it was NOT placed", "not placed" in page, True)
 check("failed approval accrues no budget", budget.spent("fse2@mms.com"), 0.0)
 check("ops alerted on failed approval", len(ALERTS), 1)
@@ -438,17 +438,33 @@ check("...with a combined total", bool(m) and "Combined total" in m[0]["html"], 
 check("...and the sales-tax note", bool(m) and "before sales tax" in m[0]["html"], True)
 check("no receipts while waiting for approval", RECEIPTS, [])
 link = __import__("re").search(r'/approve/([^/"]+)/([0-9a-f]+)', m[0]["html"]) if m else None
+# MMS mail goes through Microsoft Defender Safe Links: scanners OPEN the links in an email.
+# A visit must only show the order; nothing is placed or rejected until the button is pressed.
+rl0 = __import__("re").search(r'/reject/([^/"]+)/([0-9a-f]+)', m[0]["html"]) if m else None
+PLACED.clear(); MAILS.clear(); RECEIPTS.clear()
+_scan_fulfilled = []
+app._fulfill_swag = lambda o: _scan_fulfilled.append(o["oid"]) or {}
+seen = [c.get(x.group(0)).get_data(as_text=True) for x in (link, rl0) if x]
+check("opening Approve + Reject (as a mail scanner does) places and rejects NOTHING",
+      (len(PLACED), len(_scan_fulfilled), RECEIPTS, MAILS,
+       sorted((app._load_pending(o["order_id"]) or {}).get("status") for o in j["orders"])),
+      (0, 0, [], [], ["pending", "pending"]))
+check("...each link shows the order and ONE confirm button",
+      [("Approve this order?" in seen[0], 'method="post"' in seen[0], "Bella" in seen[0] or "T-Shirt" in seen[0],
+        "Business cards" in seen[0]), ("Reject this order?" in seen[1], 'method="post"' in seen[1])]
+      if len(seen) == 2 else None, [(True, True, True, True), (True, True)])
+app._fulfill_swag = _real_fulfill
 PLACED.clear(); MAILS.clear(); RECEIPTS.clear()
 fulfilled = []
 app._fulfill_swag = lambda o: fulfilled.append(o["oid"]) or {}
-page = c.get(link.group(0)).get_data(as_text=True) if link else ""
+page = c.post(link.group(0)).get_data(as_text=True) if link else ""
 check("ONE approve click places the Gelato order", len(PLACED), 1)
 check("...AND the swag order", len(fulfilled), 1)
 check("...and sends ONE combined receipt", len(RECEIPTS), 1)
 check("...that lists both vendor orders", bool(MAILS) and "This checkout made 2 orders" in MAILS[-1]["html"], True)
 check("approver page says Approved", "Approved" in page and "NOT placed" not in page, True)
 check("clicking the same link again does nothing",
-      ("Already" in c.get(link.group(0)).get_data(as_text=True), len(PLACED), len(fulfilled)) if link else None,
+      ("Already" in c.post(link.group(0)).get_data(as_text=True), len(PLACED), len(fulfilled)) if link else None,
       (True, 1, 1))
 check("both orders are now placed",
       sorted((app._load_pending(o["order_id"]) or {}).get("status") for o in j["orders"]), ["placed", "placed"])
@@ -471,7 +487,7 @@ st, j = co([dict(CARD, qty=100), DOC, TEE])
 m = mails_to(MGR)
 rl = __import__("re").search(r'/reject/([^/"]+)/([0-9a-f]+)', m[0]["html"]) if m else None
 MAILS.clear()
-c.get(rl.group(0)) if rl else None
+c.post(rl.group(0)) if rl else None
 check("ONE reject click rejects both orders",
       sorted((app._load_pending(o["order_id"]) or {}).get("status") for o in j["orders"]), ["rejected", "rejected"])
 check("...and the employee gets ONE 'not approved' email", len(mails_to("emp9@mms.com")), 1)

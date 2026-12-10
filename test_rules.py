@@ -165,7 +165,7 @@ budget._save({}); as_user("emp4@mms.com", "employee")
 j = co([CARD, DOC, TEE])
 for o in j["orders"]:
     oid = o["order_id"]
-    r = c.get("/approve/%s/%s" % (oid, app._sig(oid)))
+    r = c.post("/approve/%s/%s" % (oid, app._sig(oid)))
     check("approving %s succeeds" % o["store"][:14], r.status_code, 200)
 check("approved employee swag accrues nothing (no budget)", budget.spent("emp4@mms.com"), 0.0)
 
@@ -312,6 +312,27 @@ for d in catalog.load():
              for p in pymupdf.open(os.path.join(config.ASSET_DIR, "flyers", d["pdf"]))} if pymupdf else {(612, 792)}
     check("%s %s is 8.5 x 11 on letter paper" % (d["id"], d["title"][:30]),
           (sizes, "_pf_lt_" in d.get("gelato_product", "")), ({(612, 792)}, True))
+
+print("\n=== A LIVE VENDOR WITH NO KEY FAILS, NEVER FAKES SUCCESS ===")
+import printful, printify                                         # noqa: E402
+_saved = (config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, config.PRINTIFY_MODE, config.PRINTIFY_API_KEY)
+for mode in ("draft", "live"):
+    config.PRINTFUL_MODE, config.PRINTFUL_API_KEY = mode, ""
+    config.PRINTIFY_MODE, config.PRINTIFY_API_KEY = mode, ""
+    pf = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "x"})
+    py = printify.create_order("T-1", [{"product_id": "p", "variant_id": 1, "quantity": 1}],
+                               {"firstName": "A", "lastName": "B", "addressLine1": "1", "city": "C",
+                                "state": "IA", "postCode": "50266", "country": "US"})
+    check("Printful %s, no key -> refused (not a fake dry run)" % mode, app._vendor_ok(*pf), False)
+    check("Printify %s, no key -> refused (not a fake dry run)" % mode, app._vendor_ok(*py), False)
+config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, config.PRINTIFY_MODE, config.PRINTIFY_API_KEY = _saved
+h = app.app.test_client().get("/health").get_json()
+check("/health shows every vendor's mode and whether its key is set",
+      sorted(h.get("vendors", {})) == ["gelato", "printful", "printify"]
+      and all(set(v) >= {"mode", "key"} for v in h["vendors"].values()), True)
+check("/health never shows a key itself",
+      any(k and k in json.dumps(h) for k in (config.GELATO_API_KEY, config.PRINTFUL_API_KEY,
+                                              config.PRINTIFY_API_KEY, config.STRIPE_SECRET_KEY)), False)
 
 print("\n" + ("ALL RULE CHECKS PASSED" if not FAILS else "FAILURES: %r" % FAILS))
 sys.exit(1 if FAILS else 0)

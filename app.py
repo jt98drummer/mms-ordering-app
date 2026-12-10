@@ -31,8 +31,17 @@ _VAR_DIR = os.path.join(config.ASSET_DIR, "products", "variants")
 def _slug(s):
     return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")
 
+def _ship_group(prod):
+    """Which shipment an item travels in: each vendor (and each Printify print
+    provider) ships, and bills shipping, separately."""
+    f = prod.get("fulfillment") or ""
+    pp = (prod.get("printify") or {}).get("print_provider_id")
+    return "%s:%s" % (f, pp) if f == "printify" and pp else f
+
+
 for _s in SWAG:
     _cols = _s.get("colors", [])
+    _s["ship_group"] = _ship_group(_s)
     # Printify doesn't stock every colour in every size: offer only the real combos.
     _pv = (_s.get("printify") or {}).get("variants")
     if _pv:
@@ -551,7 +560,8 @@ def _approval_message(orders, approver_email, key=None):
                                ok_url, "approve"), ("Reject", no_url, "outline")]))
     html = md.page(m, "approval", "Approval needed", "%s is requesting %s" % (who, md.esc(total)),
                    "%s on the company card" % md.esc(_stores_text(orders)), blocks,
-                   foot=("One click covers everything above. <b>Approve</b> places the order and sends accounting "
+                   foot=("Each button opens a page where you confirm; nothing happens until you press it there. "
+                         "One decision covers everything above. <b>Approve</b> places the order and sends accounting "
                          "the receipt. <b>Reject</b> tells %s, and nothing is ordered. %s"
                          % (who, TAX_NOTE)),
                    preheader="%s is requesting %s for %s." % (who, md.esc(total), md.esc(o0.get("purpose"))))
@@ -1231,7 +1241,12 @@ def swag_product(pid):
 @app.route("/cart")
 @auth.login_required
 def cart():
-    return render_template("cart.html", show_cart=True, purposes=PURPOSES, personal_use=PERSONAL_USE)
+    # Current shipping data per item (a cart saved in the browser keeps whatever
+    # was true when the item was added), so the cart's estimate = the order's.
+    ship_info = {s["id"]: {"g": s.get("ship_group") or "", "f": float(s.get("ship_first") or 0),
+                           "a": float(s.get("ship_addl") or 0)} for s in _published()}
+    return render_template("cart.html", show_cart=True, purposes=PURPOSES, personal_use=PERSONAL_USE,
+                           ship_info=ship_info)
 
 
 # ---------------- public files (Gelato fetches these; keep unauthenticated) ----------------
@@ -1300,8 +1315,17 @@ def health():
         _run_later(_printify_sweep)                           # finish any held Printify order
     except Exception:
         app.logger.exception("could not start the Printify sweep")
+    # One public look at what the server will do with an order (no secrets: only
+    # whether each key is SET). Check it before a live order: every vendor should
+    # read {"mode": "live", "key": true}, and email_test_mode false.
     return jsonify(ok=True, mode=config.GELATO_MODE, base=config.PUBLIC_BASE_URL,
-                   auth=config.AUTH_ENABLED, email_test_mode=bool(config.MAIL_REDIRECT_TO))
+                   auth=config.AUTH_ENABLED, email_test_mode=bool(config.MAIL_REDIRECT_TO),
+                   vendors={"gelato": {"mode": config.GELATO_MODE, "key": bool(config.GELATO_API_KEY)},
+                            "printful": {"mode": config.PRINTFUL_MODE, "key": bool(config.PRINTFUL_API_KEY)},
+                            "printify": {"mode": config.PRINTIFY_MODE, "key": bool(config.PRINTIFY_API_KEY),
+                                         "shop": bool(config.PRINTIFY_SHOP_ID)}},
+                   stripe=bool(config.STRIPE_SECRET_KEY), anniversary_emails=config.ANNIV_EMAILS,
+                   mail_mode=config.MAIL_MODE)
 
 
 # ---------------- checkout: BUSINESS CARDS (company card only) ----------------
@@ -1550,6 +1574,7 @@ def _price_items(raw):
             "icon": prod.get("icon"), "image": prod.get("image"),
             "ship_first": round(float(prod.get("ship_first") or 0), 2),
             "ship_addl": round(float(prod.get("ship_addl") or 0), 2),
+            "ship_group": prod.get("ship_group") or _ship_group(prod),
         })
     if not out:
         return None, "Your cart is empty."
@@ -1566,18 +1591,23 @@ def item_unit_cost(prod, size):
 
 
 def estimate_shipping(items):
-    """Estimated shipping for a cart, mirroring Printful's model: the highest
-    first-item rate in the cart, plus the additional-unit rate for every other
-    unit. Shown separately from item cost so the true spend is visible."""
-    if not items:
-        return 0.0
-    first = max((float(i.get("ship_first") or 0) for i in items), default=0.0)
-    # the unit that claimed the first-item rate doesn't also pay an additional rate
-    lead = max(items, key=lambda i: float(i.get("ship_first") or 0))
-    total = first
-    for i in items:
-        n = int(i.get("qty", 1)) - (1 if i is lead else 0)
-        total += max(0, n) * float(i.get("ship_addl") or 0)
+    """Estimated shipping for a cart. Each vendor ships (and bills) its own
+    package, so the cart is split by `ship_group` and each shipment follows the
+    vendors' model: the highest first-item rate in it, plus every other unit's
+    additional-unit rate. A Printful can cooler + a Printify polo is TWO first-item
+    charges (it used to be estimated as one, 2026-12-10). templates/cart.html
+    swagShip() is the same math, so the cart shows what the order will say."""
+    groups = {}
+    for i in items or []:
+        groups.setdefault(i.get("ship_group") or "", []).append(i)
+    total = 0.0
+    for its in groups.values():
+        # the unit that claimed the first-item rate doesn't also pay an additional rate
+        lead = max(its, key=lambda i: float(i.get("ship_first") or 0))
+        total += float(lead.get("ship_first") or 0)
+        for i in its:
+            n = int(i.get("qty", 1)) - (1 if i is lead else 0)
+            total += max(0, n) * float(i.get("ship_addl") or 0)
     return round(total, 2)
 
 
@@ -1969,7 +1999,61 @@ def _members(rec):
     return out
 
 
-@app.route("/approve/<oid>/<sig>")
+def _decision_lines(o):
+    """One plain line per thing in an order, for the confirm page."""
+    out = []
+    for l in o.get("print_lines") or []:
+        out.append("%s &times; %s" % (l.get("qty"), md.esc(l.get("title"))))
+    for it in o.get("items") or []:
+        bits = ", ".join(md.esc(b) for b in (it.get("color"), it.get("size")) if b)
+        out.append("%s &times; %s%s" % (it.get("qty"), md.esc(it.get("name")), (" (%s)" % bits) if bits else ""))
+    return out
+
+
+def _decision_page(oid, sig, rec, action):
+    """What an Approve / Reject link opens: the order and ONE button. Nothing is
+    placed or rejected until the manager presses it (a POST). MMS mail goes
+    through Microsoft Defender Safe Links, and mail scanners open the links in a
+    message to check them, so a link that acted on a plain visit could approve
+    or reject an order nobody looked at (2026-12-10, before the first live test order)."""
+    orders = ([m for m in (_load_pending(x) for x in rec["group"]) if m and m.get("status") == "pending"]
+              if rec.get("group") else [rec])
+    if not orders:
+        return _approval_page("Already processed", "Order %s is already processed." % md.esc(oid), "#5b6b78")
+    o0 = orders[0]
+    facts = [("Ordered by", md.esc(o0.get("orderer"))), ("Purpose", md.esc(o0.get("purpose"))),
+             ("For / event", md.esc(o0.get("recipient_ctx"))), ("Their reason", md.esc(o0.get("justification"))),
+             ("Total", ("%s <span style='color:#6b7884'>before sales tax</span>" % md.esc(_total_of(orders)))
+              if str(_total_of(orders)).startswith("$") else "")]
+    rows = "".join("<tr><td style='padding:5px 14px 5px 0;color:#6b7884;white-space:nowrap;vertical-align:top'>%s"
+                   "</td><td style='padding:5px 0;color:#1e2d3b'>%s</td></tr>" % (k, v) for k, v in facts if v)
+    lists = "".join("<p style='margin:14px 0 4px;color:#1e2d3b'><b>%s</b> <span style='color:#6b7884'>(%s)"
+                    "</span>%s</p><ul style='margin:0;padding-left:20px;color:#1e2d3b'>%s</ul>"
+                    % (md.esc(o["store"]), md.esc(o["oid"]),
+                       (" &middot; <b>%s</b>" % md.esc(o["total"])) if str(o.get("total", "")).startswith("$") else "",
+                       "".join("<li>%s</li>" % x for x in _decision_lines(o)))
+                    for o in orders)
+    if action == "approve":
+        title, button, color = "Approve this order?", "Approve &amp; place the order", "#2f7a34"
+        other = "<a href='/reject/%s/%s' style='color:#5b6b78'>Reject it instead</a>" % (oid, sig)
+        what = "Approving places it with the vendors and sends accounting the receipt."
+    else:
+        title, button, color = "Reject this order?", "Reject the order", "#1e2d3b"
+        other = "<a href='/approve/%s/%s' style='color:#5b6b78'>Approve it instead</a>" % (oid, sig)
+        what = "Rejecting tells %s, and nothing is ordered or charged." % md.esc(o0.get("orderer") or "them")
+    return """<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title></head>
+<body style="font-family:Arial,sans-serif;background:#f7f7f7;padding:24px;margin:0">
+<div style="max-width:560px;margin:30px auto;background:#fff;border-radius:14px;padding:30px;box-shadow:0 10px 30px rgba(0,0,0,.12)">
+<h2 style="color:#1e2d3b;margin:0 0 14px">%s</h2>
+<table style="border-collapse:collapse;font-size:15px">%s</table>%s
+<p style="color:#6b7884;margin:18px 0 14px">%s Nothing happens until you press the button.</p>
+<form method="post" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Working... please wait';">
+<button type="submit" style="width:100%%;padding:15px;border:0;border-radius:10px;background:%s;color:#fff;font-size:16px;font-weight:bold;cursor:pointer">%s</button>
+</form><p style="text-align:center;margin:16px 0 0;font-size:14px">%s</p></div></body></html>""" % (
+        title, title, rows, lists, what, color, button, other)
+
+
+@app.route("/approve/<oid>/<sig>", methods=["GET", "POST"])
 def approve(oid, sig):
     if not hmac.compare_digest(sig, _sig(oid)):
         return "Invalid or expired approval link.", 403
@@ -1978,6 +2062,8 @@ def approve(oid, sig):
         return "This order was not found.", 404
     if rec.get("status") != "pending":
         return _approval_page("Already processed", "Order %s is already %s." % (oid, rec.get("status")), "#5b6b78")
+    if request.method != "POST":                   # a visit only SHOWS the order (see _decision_page)
+        return _decision_page(oid, sig, rec, "approve")
     if not _claim(oid):
         # Another click (double-click, or a second approver) is already placing it.
         return _approval_page("Already processed", "Order %s is already being placed." % oid, "#5b6b78")
@@ -2043,7 +2129,7 @@ def _send_rejection(orders, approver=""):
     return _send(_rejection_message(orders, approver))
 
 
-@app.route("/reject/<oid>/<sig>")
+@app.route("/reject/<oid>/<sig>", methods=["GET", "POST"])
 def reject(oid, sig):
     if not hmac.compare_digest(sig, _sig(oid)):
         return "Invalid or expired approval link.", 403
@@ -2052,6 +2138,8 @@ def reject(oid, sig):
         return "This order was not found.", 404
     if rec.get("status") != "pending":
         return _approval_page("Already processed", "Order %s is already %s." % (oid, rec.get("status")), "#5b6b78")
+    if request.method != "POST":                   # a visit only SHOWS the order (see _decision_page)
+        return _decision_page(oid, sig, rec, "reject")
     if not _claim(oid):
         return _approval_page("Already processed", "Order %s is already being processed." % oid, "#5b6b78")
     rejected = []

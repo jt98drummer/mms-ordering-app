@@ -82,11 +82,15 @@ def order_payload(external_id, line_items, ship, shipping="standard"):
 
 def create_order(external_id, line_items, ship, shipping="standard"):
     """Create the order ON HOLD. Returns (status, response); the Printify order
-    id is response["id"]. Dry mode / no key: (0, {"mode": "dry", ...}).
+    id is response["id"]. Dry mode: (0, {"mode": "dry", ...}). Draft/live with
+    no key is an ERROR, never a silent dry run (an order that looked placed but
+    never reached Printify).
     The caller then either send_to_production() (live) or cancel() (draft)."""
     payload = order_payload(external_id, line_items, ship, shipping)
-    if config.PRINTIFY_MODE == "dry" or not config.PRINTIFY_API_KEY:
+    if config.PRINTIFY_MODE == "dry":
         return 0, {"mode": "dry", "note": "No Printify call made.", "payload": payload}
+    if not config.PRINTIFY_API_KEY:
+        return 0, {"error": "PRINTIFY_API_KEY is not set, so nothing was sent to Printify"}
     sid = shop_id()
     if not sid:
         return 0, {"error": "no Printify shop"}

@@ -118,7 +118,7 @@ document.getElementById('addBtn').onclick=function(){
   const unit = unitCost();
   cartAdd({type:'swag', id:IT.id, name:IT.name, color:st.color, size:st.size, qty:q, price:unit,
     icon:IT.icon, image:imgFor(st.color,st.logo), logo:st.logo, logoLabel:label, label:IT.name,
-    ship_first:IT.ship_first||0, ship_addl:IT.ship_addl||0,
+    ship_first:IT.ship_first||0, ship_addl:IT.ship_addl||0, ship_group:IT.ship_group||'',
     detail:q+' × '+st.color+(st.size?' · '+st.size:'')+(label?' · '+label:'')+' · $'+unit.toFixed(2)+' ea'});
   toast('Added to cart'); setTimeout(()=>location.href='/cart', 500);
 };

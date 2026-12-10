@@ -153,11 +153,11 @@ check("over-remaining order is pending", j.get("status"), "pending")
 oid = j["order_id"]
 big = expected("ap3", 10, "L")
 after = round(245.0 + big, 2)                                  # 245 pre-loaded + the approved order
-c.get("/approve/%s/%s" % (oid, app._sig(oid)))
+c.post("/approve/%s/%s" % (oid, app._sig(oid)))
 check("approval accrues to BEN", budget.spent("ben@mms.com"), after)
 check("ann untouched by ben's approval", budget.spent("ann@mms.com"), ann_exp)
 # double-approval must not double-charge
-c.get("/approve/%s/%s" % (oid, app._sig(oid)))
+c.post("/approve/%s/%s" % (oid, app._sig(oid)))
 check("re-approving does NOT double-charge", budget.spent("ben@mms.com"), after)
 
 print("\n=== 6. PERSONAL CARD NEVER TOUCHES BUDGET ===")
@@ -187,6 +187,25 @@ check("periods differ (Jul-Aug vs Sep-Oct)", this_p != next_p, True)
 check("spend is period-scoped (next period starts at 0)",
       budget.spent("roll@mms.com", datetime.datetime(2026, 9, 15)), 0.0)
 check("current period retains 90", budget.spent("roll@mms.com"), 90.0)
+
+print("\n=== MIXED VENDORS: EACH VENDOR'S PACKAGE PAYS ITS OWN SHIPPING ===")
+# A Printful can cooler + a Printify polo arrive as TWO packages, billed separately.
+# (2026-12-10: the estimate used to treat a cart as one shipment and understated it.)
+budget._save({})
+as_user("mix@mms.com", "fse")
+cooler = dict(line(id="ev2", qty=2, color=_CAT["ev2"]["colors"][0], size=_CAT["ev2"]["sizes"][0], logo=None))
+polo = dict(line(id="cs418", qty=1, color="Dark Navy", size="M", logo="icon_red"))
+want = round(expected("ev2", 2, _CAT["ev2"]["sizes"][0]) + expected("cs418", 1, "M"), 2)
+j = order([cooler, polo])
+check("Printful + Printify cart -> both first-item shipping rates (budget charged the sum)",
+      (j.get("status"), budget.spent("mix@mms.com")), ("placed", want))
+same = [dict(line(id="ev2", qty=1, color=_CAT["ev2"]["colors"][0], size=_CAT["ev2"]["sizes"][0], logo=None)),
+        dict(line(id="ev3", qty=1, color=_CAT["ev3"]["colors"][0], size=_CAT["ev3"]["sizes"][0], logo=None))]
+priced, err = app._price_items(same)
+lead_first = max(float(_CAT[i]["ship_first"]) for i in ("ev2", "ev3"))
+other_addl = float(_CAT["ev3" if _CAT["ev2"]["ship_first"] >= _CAT["ev3"]["ship_first"] else "ev2"]["ship_addl"])
+check("two Printful items -> ONE package: one first-item rate + the other's additional rate",
+      (err, app.estimate_shipping(priced)), (None, round(lead_first + other_addl, 2)))
 
 print("\n" + ("ALL CHECKS PASSED" if not FAILS else "FAILURES: %r" % FAILS))
 sys.exit(1 if FAILS else 0)
