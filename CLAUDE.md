@@ -2,7 +2,54 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — 2026-12-10: getting ready for Steph's LIVE smoke test
+## 👉 START HERE — 2026-12-10 (evening): fixes from the first draft rehearsal
+
+Jayce ran the rehearsal in draft on the live site. What it found, and what was built (NOT pushed until
+Jayce says so; all 8 suites pass, incl. the new `test_launch_safety.py`):
+- **False "not placed" + 30-42 s wait.** Printful accepted the swag, but the store called it failed. Cause:
+  one sync gunicorn worker, so Printful couldn't download the logo from `/asset/print/` while the approval
+  request held the only worker. Fix: `gunicorn.conf.py` `worker_class="gthread"`, `threads=8`. And every
+  vendor order now carries OUR order number (Printful `external_id`, Gelato `orderReferenceId`, Printify
+  `external_id` -> `metadata.shop_order_id`): a slow / lost / 5xx reply is LOOKED UP (`printful.recover`,
+  `gelato.recover`, `printify.recover`, 6 tries 5 s apart) before anything is called failed. A clear 4xx
+  rejection is never looked up. Order timeouts are 90 s.
+- **Price gap ($42.07 shown vs $58.16 Printful bill):** company swag is now priced from the vendors' own
+  quotes (`app._swag_quote`): Printful `estimate-costs` (items, real shipping, the $13 embroidery
+  digitization, tax), Printify catalog cost + `printify.shipping_quote`. Dry mode falls back to the
+  catalog estimate, labelled "estimated". No vendor price -> refused, never guessed. The cart
+  (`/api/quote/swag`, `payment:"company"`) shows the parts and waits for them before showing a total.
+  After placing, `_settle_actual` records what each vendor actually billed (`gelato.charged`, Printful
+  `costs.total`, `printify.charged`); if it differs, the receipt total becomes the vendors' figure with a
+  line saying by how much, and the FSE budget is adjusted. `TOTAL_SUB` = "shipping & fees included".
+  Vendor margins (Printful/Printify store settings) don't affect API orders, which bill at cost.
+- **Mode guard (`_mode_problem`):** with Microsoft sign-in on, all three vendor modes must match or every
+  order is refused (503, "Ordering is paused ...") — Render had Printify unset (= dry) while the others were
+  draft, so a Printify item would have looked placed without reaching Printify.
+- **Approvals page (`/approvals`, `templates/approvals.html`; Jayce's design).** The email is unchanged in
+  look, but Approve / Reject now open the approver's private page in the store (sign-in required): every
+  request waiting for them, with who / why / each product with its picture / card front + back / costs,
+  and the Approve / Reject buttons (POST `/approvals/<key>/decide`, form token `_decide_token` tied to
+  the person + request). Only the request's approver or `APPROVAL_BACKUP_EMAILS` may decide, NEVER the
+  orderer; the order records who really clicked (`approver`, `approver_name`), and the receipt names
+  them. Rejections take an optional reason that goes in the not-approved email. Index of requests:
+  `PENDING_DIR/approvals-index.json` (locked). Old `/approve/<oid>/<sig>` links only redirect to the page.
+  Menu shows "Approvals" with a count for managers / backups / anyone with a request waiting.
+  DEV: `/setuser/<email>` signs in as someone else (404 when sign-in is on).
+- **Business card form is filled from Microsoft 365** (`card_profile.py`, app-only Graph, cached 1 h):
+  name, title, email, phone (ddd-ddd-dddd), and the territory guessed from State / Office / City /
+  Department / Street (IA/NE/IL -> south; MN/WI/ND/SD -> north; technician title -> both; else the person
+  must pick). The John Doe sample is placeholder text only, and checkout refuses the sample name, email or
+  phone. `/admin/cardprofiles?token=` lists whose profile is missing a title / phone / office (refused
+  while ADMIN_TOKEN is the public default).
+- **Card back:** it IS ordered. Gelato's dashboard previews only page 1. The order uses the 4-4
+  (two-sided) card product with a 2-page PDF and file type `default`, which Gelato's docs say prints the
+  pages on the print areas in order.
+**Jayce still to do:** Printify billing state MN -> IA; Render `PRINTIFY_SHOP_ID=28479877` +
+`PRINTIFY_MODE=draft` (the mode guard now refuses everything until all three match); optional
+`APPROVAL_BACKUP_EMAILS`; rotate `ADMIN_TOKEN`; don't confirm Printful draft PF194438067 (it would charge);
+push + Manual Deploy; then rerun the draft rehearsal and check all three dashboards before `live`.
+
+## Earlier today — 2026-12-10: getting ready for Steph's LIVE smoke test
 
 Jayce: Steph orders the smallest/cheapest item of each kind, for real (live vendors, delivered),
 approval email to her manager, receipt to accounting. "We cannot afford to have any mistakes."
@@ -153,6 +200,7 @@ DATA_DIR=/tmp/b MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_budg
 DATA_DIR=/tmp/f MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_fulfillment.py   # 99 checks
 DATA_DIR=/tmp/a MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_anniversary.py   # 56 checks
 DATA_DIR=/tmp/p MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry python test_printify.py      # Printify apparel
+DATA_DIR=/tmp/l MAIL_MODE=off GELATO_MODE=dry PRINTFUL_MODE=dry PRINTIFY_MODE=dry python test_launch_safety.py  # vendor recovery, full pricing, mode guard, card prefill
 powershell -ExecutionPolicy Bypass -File tools/test_set_hire_dates.ps1                     # hire-date loader
 python test_cards.py                                            # business cards: print == preview (needs pymupdf zxing-cpp)
 python tools/refresh_prices.py            # live: what vendors charge now vs the catalog (--write to update)
@@ -361,7 +409,7 @@ See `.env.example` for the full list. Key ones:
 - **Swag storefront (ecommerce-style):** `/swag` shows only **published** items (`published:true` in `swag_catalog.json` — currently 27: 12 apparel (incl. WOMEN'S polo + tee, long sleeve, 2 quarter-zips) and 15 tradeshow/event items ev1-ev9 (stickers, koozie, magnet, insulated + stainless tumbler, water bottle, journal, mouse pad, golf towel); the mug and the old vendor promo items stay in the catalog but unpublished) as **preview-only** cards (image, name, price, colour dots) that link to a **product detail page** `/swag/product/<id>` (route `swag_product`, `templates/product.html`). ALL customization lives on the PDP: colour swatches, size, and a colour-aware **logo picker**, with a large hero image that **swaps to the exact pre-rendered colour×logo mockup in real time**. Add-to-cart happens on the PDP. Pre-rendered combos live at `assets/products/variants/<id>__<colour-slug>__<logo-key>.png` (see `gen_products.py variants`); `app.py` builds each item's `img_variants` map from the files that exist.
 - **Real costs (item vs shipping) — shown everywhere:** each Printful item's `price` (base size), `price_by_size` (2XL+ genuinely costs more), `ship_first` and `ship_addl` are pulled from the live Printful catalog + a real shipping quote and frozen by **`python gen_products.py costs`**. The storefront, PDP (live per size/qty) and cart all show *item cost + estimated shipping = total MMS pays*. `app.item_unit_cost()` prices the chosen size and `app.estimate_shipping()` mirrors Printful's model (highest first-item rate + additional per extra unit). **The budget is charged goods + shipping** (both are company money). ⚠️ Old prices were guesses and understated reality — the UA polo was listed $28 but costs $50.95. Re-run `costs` whenever Printful pricing changes.
 - **Cards / Documents show REAL cost + shipping + delivery** via `gelato.quote_summary()` and `/api/quote/print` (needs `GELATO_API_KEY` and a non-dry `GELATO_MODE`). The orderer **picks the shipping speed** from the quote's options (see "Hands-off fulfillment" above); with no pick, the cheapest method of `SHIPMENT_METHOD`'s type is used. Receipts carry the real total. All three stores share ONE cart (localStorage `mms_cart_v3`) whose button lives in the **site header** (the Nov 2026 redesign moved it there); `show_cart` only gates the swag budget bar.
-- **Swag:** cart + role-aware **budget** checkout (`budget.py`). Company-card orders place immediately while the user is within their 2-month budget (FSE $250 / employee $100); an order that would exceed the remaining budget routes to the manager for one approval, then places. **Money integrity:** the order total is recomputed server-side from `swag_catalog.json` (`_price_items()` — the client's price/name is never trusted; unknown/unpublished items and invalid colour/size/qty are rejected), and the budget is taken via the atomic `budget.try_reserve()`. **Managers are unlimited.** Spend accrues per user on every placed *and* approved company-card order (personal-card + manager orders never accrue). A budget bar (remaining $ + reset date, or "no limit" for managers) shows on every swag page via `base.html`. Personal card requires a "NOT reimbursable" acknowledgment; its receipt is emailed to the employee only; no self-approval. Approvals use HMAC-signed links `/approve/<oid>/<sig>` and `/reject/<oid>/<sig>`.
+- **Swag:** cart + role-aware **budget** checkout (`budget.py`). Company-card orders place immediately while the user is within their 2-month budget (FSE $250 / employee $100); an order that would exceed the remaining budget routes to the manager for one approval, then places. **Money integrity:** the order total is recomputed server-side from `swag_catalog.json` (`_price_items()` — the client's price/name is never trusted; unknown/unpublished items and invalid colour/size/qty are rejected), and the budget is taken via the atomic `budget.try_reserve()`. **Managers are unlimited.** Spend accrues per user on every placed *and* approved company-card order (personal-card + manager orders never accrue). A budget bar (remaining $ + reset date, or "no limit" for managers) shows on every swag page via `base.html`. Personal card requires a "NOT reimbursable" acknowledgment; its receipt is emailed to the employee only; no self-approval. Approvals happen on the approver's `/approvals` page (see START HERE); the old `/approve/...` links only redirect there.
 - **Personal-card Stripe flow** (`stripe_pay.py`): when `STRIPE_SECRET_KEY` is set, the personal-card path saves the order as `awaiting_payment` and returns a Stripe **hosted Checkout** URL (no card data touches the app). Fulfillment (`_fulfill_swag`) fires only after payment is confirmed, via `_finalize_paid()` — which is **idempotent** and reached two ways: the `checkout.session.completed` webhook (`/api/stripe/webhook`, signature-verified) and a server-side session re-fetch on the success return (`/swag/pay/return`). Cancel → `/swag/pay/cancel`. With no key set, the path falls back to the original demo behavior (places directly, nothing charged).
 - **Fulfillment routing** comes from each item's `fulfillment` field in `swag_catalog.json`:
   - `printful` → apparel; `_fulfill_swag()` resolves the variant by color/size and creates a Printful order. Embroidery items (`decoration:"embroidery"`) automatically add a `thread_colors` option.

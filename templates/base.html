@@ -37,6 +37,7 @@
     <a class="nl {{ 'active' if p.startswith('/cards') }}" href="/cards"><span class="lg">Business </span>Cards</a>
     <a class="nl {{ 'active' if p.startswith('/documents') or p.startswith('/flyers') }}" href="/documents">Documents</a>
     <a class="nl {{ 'active' if p.startswith('/swag') }}" href="/swag">Swag<span class="lg"> &amp; Apparel</span></a>
+    {% if approvals_nav %}<a class="nl {{ 'active' if p.startswith('/approvals') }}" href="/approvals">Approvals{% if approvals_nav.n %} <span class="badge" style="position:static;display:inline-flex;margin-left:4px;vertical-align:1px">{{ approvals_nav.n }}</span>{% endif %}</a>{% endif %}
   </nav>
   <div class="hdr-right" style="display:flex;align-items:center">
     <a class="hcart" href="/cart" aria-label="Cart" title="Cart">
@@ -55,7 +56,8 @@
           <a href="/setrole/manager?next={{ p }}">Manager</a> &middot;
           <a href="/setrole/fse?next={{ p }}">FSE</a> &middot;
           <a href="/setrole/employee?next={{ p }}">Employee</a>
-        </div>{% endif %}
+        </div>
+        <div class="pdev">Act as: <a href="/setuser/manager.test@mmsinconline.com?next={{ p }}">a manager</a> &middot; <a href="/setuser/reset?next={{ p }}">demo user</a></div>{% endif %}
         <a class="plogout" href="/logout">Sign out</a>
       </div>
     </div>

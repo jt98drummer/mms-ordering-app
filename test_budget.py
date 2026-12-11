@@ -153,11 +153,14 @@ check("over-remaining order is pending", j.get("status"), "pending")
 oid = j["order_id"]
 big = expected("ap3", 10, "L")
 after = round(245.0 + big, 2)                                  # 245 pre-loaded + the approved order
-c.post("/approve/%s/%s" % (oid, app._sig(oid)))
+def approve_as_manager(key):
+    as_user("mgr@mms.com", "manager")
+    return c.post("/approvals/%s/decide" % key, data={"t": app._decide_token("mgr@mms.com", key), "action": "approve"})
+approve_as_manager(oid)
 check("approval accrues to BEN", budget.spent("ben@mms.com"), after)
 check("ann untouched by ben's approval", budget.spent("ann@mms.com"), ann_exp)
 # double-approval must not double-charge
-c.post("/approve/%s/%s" % (oid, app._sig(oid)))
+approve_as_manager(oid)
 check("re-approving does NOT double-charge", budget.spent("ben@mms.com"), after)
 
 print("\n=== 6. PERSONAL CARD NEVER TOUCHES BUDGET ===")

@@ -163,10 +163,13 @@ check("empty cart rejected", statuses(co([])), "ERR")
 print("\n=== APPROVAL PLACES BOTH HALVES ===")
 budget._save({}); as_user("emp4@mms.com", "employee")
 j = co([CARD, DOC, TEE])
+key = j.get("approval_key")
+as_user("mgr@mms.com", "manager")                     # the employee's manager decides, on the Approvals page
+r = c.post("/approvals/%s/decide" % key, data={"t": app._decide_token("mgr@mms.com", key), "action": "approve"})
+check("the manager's ONE approval is accepted", (r.status_code, r.headers.get("Location", "").endswith("/approvals?done=" + key)),
+      (303, True))
 for o in j["orders"]:
-    oid = o["order_id"]
-    r = c.post("/approve/%s/%s" % (oid, app._sig(oid)))
-    check("approving %s succeeds" % o["store"][:14], r.status_code, 200)
+    check("approving %s succeeds" % o["store"][:14], (app._load_pending(o["order_id"]) or {}).get("status"), "placed")
 check("approved employee swag accrues nothing (no budget)", budget.spent("emp4@mms.com"), 0.0)
 
 print("\n=== EMAIL TEST MODE (MAIL_REDIRECT_TO) ===")
@@ -258,11 +261,12 @@ tee_name = app.SWAG_BY_ID["ap3"]["name"]
 check("approval: the WHAT (each product, the card front + back) and the WHY (purpose, justification)",
       [x for x in (tee_name, "Logo: ", "Business cards: Sample Employee", "MMS IA-NE-IL LINE LIST",
                    "Business card: Sample Employee", "Back: IA / NE / Western IL line card",
-                   "Their justification", "Why you", "Combined total", "before sales tax")
+                   "Their justification", "Why you", "Combined total", "shipping &amp; fees included")
        if x not in ap["html"]], [])
 check("...a picture for every product plus the card's front and back (and the logo)", len(ap["images"]), 6)
-check("...Approve and Reject buttons", ("/approve/APRV-SAMPLE/" in ap["html"], "/reject/APRV-SAMPLE/" in ap["html"]),
-      (True, True))
+_href = ap["html"].replace("&amp;", "&")          # an href's & is written &amp; in HTML
+check("...Approve and Reject buttons open the Approvals page", ("/approvals?order=APRV-SAMPLE&do=approve" in _href,
+      "/approvals?order=APRV-SAMPLE&do=reject" in _href), (True, True))
 rj = MSGS["rejection"]
 check("not approved: lists EXACTLY which products, says nothing was charged, goes to the orderer",
       ([x for x in (tee_name, "Business cards: Sample Employee", "MMS IA-NE-IL LINE LIST",

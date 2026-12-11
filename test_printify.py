@@ -93,6 +93,8 @@ REPLY = {}
 
 def _fake_req(method, path, payload=None, timeout=60):
     CALLS.append((method, path, payload))
+    if path.endswith("/orders/shipping.json"):
+        return 200, {"standard": 579, "express": 1439, "priority": 1439}
     for frag, resp in REPLY.items():
         if frag in path:
             return resp() if callable(resp) else resp
@@ -124,12 +126,15 @@ printful.resolve_variant = lambda *a: 4012
 PF = {"reply": (0, {"mode": "dry"}), "calls": 0}
 
 
-def _pf_create(items, rcpt):
+def _pf_create(items, rcpt, external_id=None):
     PF["calls"] += 1
     return PF["reply"]
 
 
 printful.create_order = _pf_create
+# Printful's own price for the swag (asked before ordering, see app._swag_quote)
+printful.estimate_costs = lambda items, rcpt: (200, {"result": {"costs": {"subtotal": "3.49", "shipping": "4.69",
+    "digitization": "0", "tax": "0", "vat": "0", "total": "8.18", "currency": "USD"}}})
 config.PRINTFUL_ENABLED = True
 
 SHIP = {"firstName": "J", "lastName": "T", "addressLine1": "1501 42nd St", "addressLine2": "Suite 200",
@@ -159,7 +164,7 @@ def calls(kind):
 # =====================================================================
 print("\n=== THE ORDER IS EXACTLY THE PREVIEWED PRODUCT ===")
 as_user("boss@mms.com", "manager")
-config.PRINTIFY_MODE = "live"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "live"
 CALLS.clear()
 st, j = co([POLO])
 o = calls("/orders.json")
@@ -181,20 +186,20 @@ check("live: released to production, never cancelled",
 rec = json.load(open(os.path.join(config.PENDING_DIR, "..", "orders.csv"))) if False else None
 
 print("\n=== TEST MODE CREATES AND CANCELS; DRY MAKES NO CALL ===")
-config.PRINTIFY_MODE = "draft"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "draft"
 CALLS.clear()
 st, j = co([POLO])
 check("draft: order created (Printify proved it accepts it) ...", len(calls("/orders.json")), 1)
 check("... and cancelled at once, never sent to production",
       (len(calls("/cancel.json")), len(calls("send_to_production"))), (1, 0))
 check("... and the shopper sees it placed (test mode)", [x["status"] for x in j.get("orders", [])], ["placed"])
-config.PRINTIFY_MODE = "dry"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "dry"
 CALLS.clear()
 st, j = co([POLO])
 check("dry: no Printify call at all", CALLS, [])
 
 print("\n=== FAILURES ARE NEVER SILENT AND NEVER 'PLACED' ===")
-config.PRINTIFY_MODE = "live"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "live"
 as_user("fse@mms.com", "fse")
 budget._save({})
 REPLY["/orders.json"] = (400, {"error": "variant out of stock"})
@@ -221,7 +226,7 @@ check("live release keeps failing -> order stays placed (Printify has it) and op
        [p for _, p in ALERTS], "NOT sent to production" in (ALERTS[0][0] if ALERTS else "")),
       (["placed"], 4, [True], True))
 
-config.PRINTIFY_MODE = "draft"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "draft"
 REPLY["/cancel.json"] = (500, {"error": "cancel failed"})
 CALLS.clear(); ALERTS.clear()
 st, j = co([POLO])
@@ -242,7 +247,7 @@ check("...the health-check sweep finishes it and clears the note (no second aler
 
 # The real behaviour found with the first live test order: Printify won't cancel or
 # release while it is still calculating costs. The app waits that out.
-config.PRINTIFY_MODE = "draft"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "draft"
 as_user("boss2@mms.com", "manager")       # places immediately: no budget or approval in the way
 STATUS["seq"] = ["cost-calculation", "cost-calculation", "on-hold"]
 CALLS.clear(); ALERTS.clear()
@@ -250,7 +255,7 @@ st, j = co([POLO])
 order_gets = [x for x in CALLS if x[0] == "GET" and "pz-order-1" in x[1]]
 check("waits through 'cost-calculation', then cancels once - no alert",
       (len(order_gets) >= 3, len(calls("/cancel.json")), ALERTS), (True, 1, []))
-config.PRINTIFY_MODE = "live"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "live"
 STATUS["seq"] = ["cost-calculation", "on-hold"]
 CALLS.clear(); ALERTS.clear()
 st, j = co([POLO])
@@ -259,16 +264,16 @@ check("live: waits through 'cost-calculation', then releases once - no alert",
 
 _rv = printful.resolve_variant
 printful.resolve_variant = lambda *a: None               # e.g. Printful discontinued the product
-config.PRINTIFY_MODE = "draft"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "draft"
 as_user("boss3@mms.com", "manager")
 CALLS.clear(); ALERTS.clear(); PF["calls"] = 0
 st, j = co([POLO, STICKER])
 printful.resolve_variant = _rv
-check("a Printful item the vendor can't match fails the order (never silently dropped)",
-      (st, PF["calls"], len(ALERTS), len(calls("/cancel.json"))), (502, 0, 1, 1))
+check("a Printful item the vendor can't match is refused BEFORE anything is ordered (never silently dropped); ops told",
+      (st, PF["calls"], len(ALERTS), len(calls("/orders.json"))), (502, 0, 1, 0))
 
 print("\n=== MONEY: PRICED FROM THE CATALOG, PER SIZE ===")
-config.PRINTIFY_MODE = "dry"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "dry"
 as_user("fse2@mms.com", "fse")
 budget._save({})
 st, j = co([dict(POLO, price=0.01)])
@@ -327,10 +332,10 @@ check("product page keeps the category tabs (its category active) and links back
       (True, True))
 
 print("\n=== PERSONAL CARD NEVER BECOMES A FREE ORDER ON MMS ===")
-config.PRINTIFY_MODE = "live"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "live"
 check("live Printify counts as billing MMS (no Stripe -> 'My own card' is refused)",
       app._swag_bills_mms([POLO]), True)
-config.PRINTIFY_MODE = "draft"
+config.PRINTIFY_MODE = config.PRINTFUL_MODE = "draft"
 check("test mode doesn't bill MMS (the order is cancelled)", app._swag_bills_mms([POLO]), False)
 
 print("\n" + ("ALL PRINTIFY CHECKS PASSED" if not FAILS else "%d FAILED: %s" % (len(FAILS), FAILS)))

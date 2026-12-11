@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}Approvals - MMS{% endblock %}
+{% block content %}
+<style>
+.ap-wrap{padding-bottom:64px}
+.ap-banner{border-radius:var(--r-lg);padding:16px 20px;margin:14px 0 6px;font-size:14.5px;line-height:1.5;border:1px solid var(--line);background:#fff}
+.ap-banner.ok{background:var(--ok-bg);border-color:#c5dfc3;color:#1f4d23}
+.ap-banner.warn{background:var(--warn-bg);border-color:#f0e2ad;color:#5c4813}
+.ap-banner.info{background:var(--navy-50);border-color:var(--line-2);color:var(--ink)}
+.ap-banner b{color:inherit}
+.ap-banner ul{margin:6px 0 0;padding-left:20px}
+.ap-h{margin:30px 0 12px;color:var(--navy);font-size:19px;font-weight:800;display:flex;align-items:center;gap:10px}
+.ap-count{background:var(--navy);color:#fff;border-radius:999px;font-size:12.5px;min-width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0 8px}
+.ap-empty{background:#fff;border:1px dashed var(--line-2);border-radius:var(--r-lg);padding:28px;text-align:center;color:var(--muted)}
+.ap-req{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-1);margin:0 0 22px;overflow:hidden;scroll-margin-top:90px}
+.ap-req.focus{border-color:var(--navy);box-shadow:var(--ring),var(--sh-2)}
+.ap-top{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;padding:20px 24px;border-bottom:1px solid var(--line);background:linear-gradient(#fff,#fbfcfd)}
+.ap-who{font-size:18px;font-weight:800;color:var(--navy)}
+.ap-meta{font-size:13px;color:var(--muted);margin-top:2px}
+.ap-total{text-align:right}
+.ap-total .n{font-size:26px;font-weight:800;color:var(--navy);line-height:1.1}
+.ap-total .s{font-size:12px;color:var(--muted)}
+.ap-body{padding:6px 24px 4px}
+.ap-facts{display:grid;grid-template-columns:150px 1fr;gap:6px 16px;font-size:14px;margin:14px 0}
+.ap-facts dt{color:var(--muted);font-weight:700}
+.ap-facts dd{margin:0;color:var(--ink)}
+.ap-quote{border-left:3px solid var(--gold);background:var(--cloud);padding:10px 14px;border-radius:0 var(--r-sm) var(--r-sm) 0;font-size:14px;margin:0 0 14px;white-space:pre-wrap}
+.ap-order{border-top:1px solid var(--line);padding:14px 0}
+.ap-order h4{margin:0 0 8px;font-size:15px;color:var(--navy);font-weight:800}
+.ap-order h4 small{font-weight:600;color:var(--muted);font-size:12.5px;margin-left:6px}
+.ap-item{display:grid;grid-template-columns:76px 1fr auto;gap:14px;align-items:center;padding:8px 0}
+.ap-item img{width:76px;height:76px;object-fit:contain;background:var(--cloud);border-radius:var(--r-sm);border:1px solid var(--line)}
+.ap-item.card img{object-fit:cover}
+.ap-item .nm{font-weight:700;color:var(--ink);font-size:14.5px}
+.ap-item .dt{font-size:12.5px;color:var(--muted)}
+.ap-item .amt{text-align:right;font-weight:700;color:var(--ink);font-size:14px;white-space:nowrap}
+.ap-item .amt small{display:block;font-weight:600;color:var(--muted);font-size:11.5px}
+.ap-costs{margin:6px 0 0 90px;font-size:13.5px}
+.ap-costs .ap-cr{display:flex;justify-content:space-between;gap:14px;padding:3px 0;color:var(--ink-2)}
+.ap-costs .ap-cr.t{border-top:1px solid var(--line);margin-top:6px;padding-top:8px;font-weight:800;color:var(--navy);font-size:15px}
+.ap-cards{display:flex;gap:14px;flex-wrap:wrap;margin:4px 0 14px}
+.ap-cards figure{margin:0;flex:1 1 240px;max-width:330px}
+.ap-cards img{width:100%;border-radius:6px;box-shadow:var(--sh-2);border:1px solid var(--line)}
+.ap-cards figcaption{font-size:12px;color:var(--muted);margin-top:6px}
+.ap-test{font-size:12.5px;color:#5c4813;background:var(--warn-bg);border:1px solid #f0e2ad;border-radius:var(--r-sm);padding:8px 12px;margin:10px 0}
+.ap-decide{background:var(--cloud);border-top:1px solid var(--line);padding:18px 24px 20px}
+.ap-decide label{display:block;font-size:13px;font-weight:700;color:var(--ink-2);margin-bottom:6px}
+.ap-decide textarea{width:100%;min-height:62px;border:1px solid var(--line-2);border-radius:var(--r-sm);padding:10px 12px;font:inherit;font-size:14px;resize:vertical;background:#fff}
+.ap-btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.ap-btns .btn{padding:13px 22px;font-size:15px}
+.btn.approve{background:var(--ok)}.btn.approve:hover{background:#25632a}
+.ap-hint{font-size:12.5px;color:var(--muted)}
+.ap-working{display:none;font-weight:700;color:var(--navy);font-size:14px}
+.ap-dec{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:0;overflow:hidden}
+.ap-dec .row{display:grid;grid-template-columns:1.4fr .7fr .8fr 1fr;gap:12px;padding:11px 16px;border-top:1px solid var(--line);font-size:13.5px;align-items:center}
+.ap-dec .row:first-child{border-top:0}
+.ap-dec .row.h{background:var(--cloud);font-weight:800;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.st{font-weight:800;font-size:12.5px;border-radius:999px;padding:3px 10px;display:inline-block}
+.st.approved,.st.placed{background:var(--ok-bg);color:var(--ok)}
+.st.rejected{background:var(--navy-50);color:var(--navy)}
+.st.partial,.st.failed{background:var(--warn-bg);color:var(--warn)}
+@media (max-width:700px){
+  .ap-top,.ap-body,.ap-decide{padding-left:16px;padding-right:16px}
+  .ap-facts{grid-template-columns:1fr}.ap-facts dt{margin-top:6px}
+  .ap-costs{margin-left:0}
+  .ap-dec .row{grid-template-columns:1fr 1fr}
+}
+</style>
+{% set st_names = {'approved': 'Approved & placed', 'placed': 'Placed', 'rejected': 'Rejected', 'partial': 'Approved, partly placed', 'failed': 'Approved, NOT placed', 'pending': 'Waiting'} %}
+
+{% macro request_card(v, decide) %}
+<section class="ap-req{{ ' focus' if v.key == focus }}" id="req-{{ v.key }}">
+  <div class="ap-top">
+    <div>
+      <div class="ap-who">{{ v.orderer }}</div>
+      <div class="ap-meta">{{ v.role }} &middot; <a href="mailto:{{ v.orderer_email }}">{{ v.orderer_email }}</a> &middot; asked {{ v.requested }}</div>
+    </div>
+    <div class="ap-total"><div class="n">{{ v.total }}</div><div class="s">{{ 'both orders, ' if v.n_orders > 1 }}shipping &amp; fees included</div></div>
+  </div>
+  <div class="ap-body">
+    <dl class="ap-facts">
+      <dt>Purpose</dt><dd>{{ v.purpose }}</dd>
+      {% if v.recipient %}<dt>For / event</dt><dd>{{ v.recipient }}</dd>{% endif %}
+      <dt>Why you</dt><dd>{{ v.why }}</dd>
+      <dt>Ship to</dt><dd>{{ v.ship }}</dd>
+    </dl>
+    {% if v.justification %}<div class="ap-quote"><b>Their justification:</b> {{ v.justification }}</div>{% endif %}
+    {% for o in v.orders %}
+    <div class="ap-order">
+      <h4>{{ o.store }}<small>{{ o.oid }} &middot; billed by {{ o.vendor }}</small></h4>
+      {% for it in o["items"] %}
+      <div class="ap-item{{ ' card' if it.card }}">
+        {% if it.img %}<img src="{{ it.img }}" alt="" loading="lazy">{% else %}<span></span>{% endif %}
+        <div><div class="nm">{{ it.name }}</div><div class="dt">{{ it.detail }}</div><div class="dt">{{ it.qty }}</div></div>
+        <div class="amt">{{ it.amount }}{% if it.each %}<small>{{ it.each }}</small>{% endif %}</div>
+      </div>
+      {% endfor %}
+      <div class="ap-costs">
+        {% for d, a in o.costs %}<div class="ap-cr"><span>{{ d }}</span><span>{{ a }}</span></div>{% endfor %}
+        <div class="ap-cr t"><span>Order total</span><span>{{ o.total }}</span></div>
+      </div>
+    </div>
+    {% endfor %}
+    {% if v.cards %}
+    <div class="ap-order"><h4>Business cards, exactly as they'll print</h4>
+      {% for cd in v.cards %}
+      <div class="ap-cards">
+        <figure><img src="{{ cd.front }}" alt="Business card front for {{ cd.name }}" loading="lazy"><figcaption>Front: {{ cd.name }}</figcaption></figure>
+        <figure><img src="{{ cd.back }}" alt="Business card back" loading="lazy"><figcaption>Back: {{ cd.back_name }}</figcaption></figure>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if v.test_note %}<div class="ap-test">{{ v.test_note|safe }}</div>{% endif %}
+  </div>
+  {% if decide %}
+  <form class="ap-decide" method="post" action="/approvals/{{ v.key }}/decide" onsubmit="return working(this, event)">
+    <input type="hidden" name="t" value="{{ v.token }}">
+    <label for="why-{{ v.key }}">Reason <span style="font-weight:600;color:var(--muted)">(optional; sent to {{ v.orderer.split(' ')[0] if v.orderer else 'them' }} if you reject)</span></label>
+    <textarea id="why-{{ v.key }}" name="reason" maxlength="500" placeholder="e.g. Let's use the cards we already have"></textarea>
+    <div class="ap-btns">
+      <button class="btn approve" type="submit" name="action" value="approve">Approve &amp; place {{ 'both orders' if v.n_orders > 1 else 'order' }}</button>
+      <button class="btn ghost" type="submit" name="action" value="reject">Reject</button>
+      <span class="ap-working">Placing it with the vendors&hellip; this can take up to a minute. Please keep this page open.</span>
+    </div>
+    <div class="ap-hint" style="margin-top:10px">Approve places it with the vendors and emails accounting the receipt with your name on it. Reject tells {{ v.orderer.split(' ')[0] if v.orderer else 'them' }}; nothing is ordered or charged.</div>
+  </form>
+  {% endif %}
+</section>
+{% endmacro %}
+
+<div class="wrap ap-wrap">
+  <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><span>Approvals</span></nav>
+    <h2>Approvals</h2><span class="sub">Orders waiting for your OK, with everything the approval email shows. Only the approver sees a request here.</span></div></div>
+
+  {% if done %}
+    {% set s = done.status %}
+    <div class="ap-banner {{ 'ok' if s in ('approved','rejected') else 'warn' }}" role="status">
+      {% if s == 'approved' %}<b>Approved and placed.</b> {{ done.orderer }}'s order{% if (done.total or '').startswith('$') %} ({{ done.total }}){% endif %} went to the vendors, and accounting has the receipt with your name as the approver.
+      {% elif s == 'rejected' %}<b>Rejected.</b> {{ done.orderer }} has been told{{ ' why' if done.reason }}. Nothing was ordered or charged.
+      {% elif s == 'partial' %}<b>Approved, but only part of it was placed.</b> The team has been alerted about the part that wasn't.
+      {% else %}<b>Approved, but the vendor couldn't accept it,</b> so nothing was ordered or charged. The team has been alerted and will follow up.
+      {% endif %}
+      {% if s not in ('approved','rejected') %}<ul>{% for st, oid, r in done.results %}<li>{{ st }} ({{ oid }}): <b>{{ 'placed' if r == 'placed' else 'NOT placed' }}</b></li>{% endfor %}</ul>{% endif %}
+    </div>
+  {% endif %}
+  {% if expired %}<div class="ap-banner warn" role="alert"><b>That form had expired,</b> so nothing happened. Please press the button again below.</div>{% endif %}
+  {% if busy %}<div class="ap-banner info" role="status">This request is already being processed (a second click, or another approver). Nothing more happened.</div>{% endif %}
+  {% if paused %}<div class="ap-banner warn" role="alert"><b>Nothing was placed.</b> {{ paused }}</div>{% endif %}
+  {% if notice %}
+    {% if notice.kind == 'done' %}
+      <div class="ap-banner info" role="status">This request was already decided: <b>{{ st_names.get(notice.view.status, notice.view.status) }}</b>{% if notice.view.decided_by %} by {{ notice.view.decided_by }}{% endif %}{% if notice.view.decided_at %} on {{ notice.view.decided_at }}{% endif %}.</div>
+    {% else %}
+      <div class="ap-banner info" role="status">{{ notice.text }}</div>
+    {% endif %}
+  {% endif %}
+
+  <h3 class="ap-h">Waiting for you <span class="ap-count">{{ waiting|length }}</span></h3>
+  {% if waiting %}
+    {% for v in waiting %}{{ request_card(v, True) }}{% endfor %}
+  {% else %}
+    <div class="ap-empty">Nothing is waiting for you. When someone you approve for places an order, it shows up here and you get an email.</div>
+  {% endif %}
+
+  {% if decided %}
+  <h3 class="ap-h">You decided recently</h3>
+  <div class="ap-dec">
+    <div class="row h"><span>Requested by</span><span>Total</span><span>Decision</span><span>When</span></div>
+    {% for e in decided %}
+    <div class="row"><span>{{ e.orderer_name }}{% if e.reason %}<br><span class="ap-hint">&ldquo;{{ e.reason }}&rdquo;</span>{% endif %}</span><span>{{ e.total }}</span>
+      <span><span class="st {{ e.status }}">{{ st_names.get(e.status, e.status) }}</span></span><span class="ap-hint">{{ e.decided_at_h }}</span></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script>
+function working(f, e){
+  const b = e && e.submitter;
+  f.querySelectorAll('button').forEach(x => x.disabled = true);
+  const w = f.querySelector('.ap-working');
+  if (b && b.value === 'reject') { w.textContent = 'Rejecting…'; }
+  w.style.display = 'inline';
+  if (b) { const h = document.createElement('input'); h.type = 'hidden'; h.name = 'action'; h.value = b.value; f.appendChild(h); }
+  return true;
+}
+(function(){
+  const focus = {{ focus|tojson }}, want = {{ want|tojson }};
+  if (!focus) return;
+  const el = document.getElementById('req-' + focus);
+  if (!el) return;
+  el.scrollIntoView({block: 'start'});
+  if (want === 'reject') { const t = el.querySelector('textarea'); if (t) t.focus({preventScroll: true}); }
+})();
+</script>{% endblock %}

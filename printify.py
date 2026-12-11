@@ -94,7 +94,71 @@ def create_order(external_id, line_items, ship, shipping="standard"):
     sid = shop_id()
     if not sid:
         return 0, {"error": "no Printify shop"}
-    return _req("POST", "/shops/%s/orders.json" % sid, payload)
+    st, res = _req("POST", "/shops/%s/orders.json" % sid, payload, timeout=ORDER_TIMEOUT)
+    if st == 0 or st >= 500:              # no answer / server error: it may still have been created
+        found = recover(external_id)
+        if found:
+            return 200, dict(found, recovered=True, first_reply={"status": st, "error": str((res or {}).get("error"))[:300]})
+    return st, res
+
+
+ORDER_TIMEOUT = 90       # never call a slow reply a failure
+LOOKUP_TRIES = 6         # after an unclear reply, look the order up this many times ...
+LOOKUP_PAUSE = 5         # ... this many seconds apart (tests set 0)
+
+
+def find_order(external_id):
+    """The Printify order we created with this external_id (Printify keeps it as
+    metadata.shop_order_id), or None. Checks the newest orders only."""
+    sid = shop_id()
+    if not sid:
+        return None
+    st, res = _req("GET", "/shops/%s/orders.json?limit=20" % sid)
+    if st != 200 or not isinstance(res, dict):
+        return None
+    for o in res.get("data") or []:
+        md = o.get("metadata") or {}
+        if str(external_id) in (str(md.get("shop_order_id")), str(md.get("shop_order_label")), str(o.get("external_id"))):
+            return o
+    return None
+
+
+def recover(external_id):
+    for n in range(LOOKUP_TRIES):
+        found = find_order(external_id)
+        if found:
+            return found
+        if n + 1 < LOOKUP_TRIES:
+            time.sleep(LOOKUP_PAUSE)
+    return None
+
+
+def shipping_quote(line_items, ship):
+    """Printify's own shipping price for these items to this address, in dollars
+    (standard shipping, which is what we order). No order is created. Returns
+    (dollars, None) or (None, reason)."""
+    if not config.PRINTIFY_API_KEY:
+        return None, "PRINTIFY_API_KEY is not set"
+    sid = shop_id()
+    if not sid:
+        return None, "no Printify shop"
+    st, res = _req("POST", "/shops/%s/orders/shipping.json" % sid,
+                   {"line_items": line_items, "address_to": address(ship)})
+    if st != 200 or not isinstance(res, dict) or res.get("standard") is None:
+        return None, "Printify could not price shipping (HTTP %s): %s" % (st, str(res)[:200])
+    return round(res["standard"] / 100.0, 2), None
+
+
+def charged(order):
+    """What Printify bills for an order (items + shipping + tax), in dollars, from
+    its order record; None while it is still calculating."""
+    if not isinstance(order, dict) or order.get("status") == "cost-calculation":
+        return None
+    try:
+        cents = int(order.get("total_price") or 0) + int(order.get("total_shipping") or 0) + int(order.get("total_tax") or 0)
+    except (TypeError, ValueError):
+        return None
+    return round(cents / 100.0, 2) if cents else None
 
 
 def send_to_production(order_id):

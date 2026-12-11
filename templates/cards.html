@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Business Cards - MMS{% endblock %}
 {% block content %}
+<style>.pfnote{background:var(--navy-50);border:1px solid var(--line-2);border-radius:var(--r);padding:10px 13px;font-size:13px;color:var(--ink-2);margin:-4px 0 16px;line-height:1.5}</style>
 <div class="wrap">
   <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><span>Business Cards</span></nav>
     <h2>Business Cards</h2><span class="sub">Your name and details on the MMS card &middot; company card</span></div></div>
@@ -10,14 +11,20 @@
   <div class="grid2">
     <div class="panel">
       <h3>1. Your details</h3>
-      <div class="field"><label>Full name</label><input id="c_name" value="John Doe" oninput="pv()"></div>
-      <div class="field"><label>Job title</label><input id="c_title" value="Account Manager" oninput="pv()"></div>
+      {% if pf.source == 'm365' %}
+      <div class="pfnote">Filled in from your Microsoft 365 profile. Check it, and change anything that's wrong.
+        {% if pf.missing %}<br><b>Your profile has no {{ pf.missing|join(', ')|replace('territory (state or office)', 'office') }}</b>, so please fill that in below.{% endif %}</div>
+      {% elif pf.source == 'signin' %}
+      <div class="pfnote">We filled in your name and email from your sign-in. Please add your title and phone.</div>
+      {% endif %}
+      <div class="field"><label>Full name</label><input id="c_name" value="{{ pf.name }}" placeholder="e.g. John Doe" oninput="pv()"></div>
+      <div class="field"><label>Job title</label><input id="c_title" value="{{ pf.title }}" placeholder="e.g. Account Manager" oninput="pv()"></div>
       <div class="row2">
-        <div class="field"><label>Email</label><input id="c_email" value="jdoe@mmsinconline.com" oninput="pv()"></div>
-        <div class="field"><label>Phone</label><input id="c_phone" value="555-123-4567" oninput="pv()"></div>
+        <div class="field"><label>Email</label><input id="c_email" value="{{ pf.email }}" placeholder="e.g. jdoe@mmsinconline.com" oninput="pv()"></div>
+        <div class="field"><label>Phone</label><input id="c_phone" value="{{ pf.phone }}" placeholder="e.g. 555-123-4567" oninput="pv()"></div>
       </div>
       <div class="field"><label>Territory (back of card)</label><div class="seg seg3">
-        <button id="t_south" class="on" onclick="setTerr('south')">South &middot; IA/NE/W.IL</button>
+        <button id="t_south" onclick="setTerr('south')">South &middot; IA/NE/W.IL</button>
         <button id="t_north" onclick="setTerr('north')">North &middot; MN/WI/Dakotas</button>
         <button id="t_both" onclick="setTerr('both')">Both &middot; N &amp; S</button></div>
         <div class="fineprint" id="terrNote"></div></div>
@@ -48,22 +55,27 @@
 {% endblock %}
 {% block scripts %}<script>
 const $=id=>document.getElementById(id);
-let terr='south', tmr=null;
+// The person's own details from Microsoft 365 (see app._card_prefill). The examples
+// (John Doe ...) are only placeholders now, never values that could get printed.
+const PF={{ pf|tojson }};
+let terr=PF.territory||'', tmr=null;
 function isTech(){ return /tech/i.test($('c_title').value); }
 function frontURL(){
   const q=new URLSearchParams({name:$('c_name').value,title:$('c_title').value,email:$('c_email').value,phone:$('c_phone').value});
   return '/api/card_front.png?'+q.toString();
 }
 function pv(){ clearTimeout(tmr); tmr=setTimeout(()=>{ $('frontImg').src=frontURL(); }, 250); updateBack(); }
-function setTerr(t){ terr=t;
-  $('t_south').classList.toggle('on',t=='south'); $('t_north').classList.toggle('on',t=='north'); $('t_both').classList.toggle('on',t=='both');
-  updateBack(); }
+function setTerr(t){ terr=t; terrMarks(); updateBack(); }
+function terrMarks(){
+  $('t_south').classList.toggle('on',terr=='south'); $('t_north').classList.toggle('on',terr=='north'); $('t_both').classList.toggle('on',terr=='both'); }
 const BACK_V={south:{{ asset_v('backs/south.png') }},north:{{ asset_v('backs/north.png') }},both:{{ asset_v('backs/both.png') }}};
-function backKind(){ return (isTech()||terr=='both') ? 'both' : terr; }
+function backKind(){ return (isTech()||terr=='both') ? 'both' : (terr||'south'); }
 function updateBack(){
   // ?v= changes whenever a back is re-made, so no browser can show an old one (old line-card QR)
   $('backImg').src = '/asset/backs/'+backKind()+'.png?v='+BACK_V[backKind()];
-  $('terrNote').textContent = isTech() ? 'Technician cards show both line cards on the back.' : '';
+  $('terrNote').textContent = isTech() ? 'Technician cards show both line cards on the back.'
+    : (!terr ? 'Pick the territory you cover: it decides which line card is on the back.'
+    : (PF.territory && terr==PF.territory && PF.territory_from ? 'Picked from your Microsoft 365 profile ('+PF.territory_from+').' : ''));
 }
 function flip(s){ $('pf').classList.toggle('on',s=='f'); $('pb').classList.toggle('on',s=='b');
   $('frontWrap').style.display=s=='f'?'block':'none'; $('backWrap').style.display=s=='b'?'block':'none'; }
@@ -73,6 +85,8 @@ function addCards(){
   const g=id=>$(id).value;
   const name=g('c_name').trim();
   if(!name){ modal('Name required','Please enter the full name that should appear on the card.'); return; }
+  if(/^john doe$/i.test(name) || /^jdoe@/i.test(g('c_email').trim())){ modal('Use your own details','The card still has the example name or email (John Doe). Please put in the real details.'); return; }
+  if(!isTech() && !terr){ modal('Pick a territory','Choose which territory you cover. It decides which line card goes on the back of the card.'); return; }
   const qty=parseInt(g('c_qty'),10);
   cartAdd({type:'card', name, title:g('c_title'), email:g('c_email'), phone:g('c_phone'),
            role:isTech()?'technician':'sales', territory:backKind(), qty,
@@ -83,5 +97,5 @@ function addCards(){
   $('addBtn').textContent='Added ✓';
   setTimeout(()=>{ $('addBtn').textContent='Add to cart'; }, 1400);
 }
-$('frontImg').src=frontURL(); updateBack();
+terrMarks(); $('frontImg').src=frontURL(); updateBack();
 </script>{% endblock %}

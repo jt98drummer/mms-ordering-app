@@ -9,11 +9,16 @@ import config
 def _headers():
     return {"Content-Type": "application/json", "X-API-KEY": config.GELATO_API_KEY, "User-Agent": "MMS-Ordering-App/1.0"}
 
-def _post(url, payload):
+ORDER_TIMEOUT = 90         # creating an order can be slow; never call a slow reply a failure
+LOOKUP_TRIES = 6           # after an unclear reply, look the order up this many times ...
+LOOKUP_PAUSE = 5           # ... this many seconds apart (tests set 0)
+
+
+def _post(url, payload, timeout=40):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=_headers(), method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=40) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         return e.code, {"error": e.read().decode("utf-8", "ignore")}
@@ -44,15 +49,60 @@ def order_ok(status, result):
         return True
     return status in (200, 201) and isinstance(result, dict) and bool(result.get("id"))
 
+def find_order(order_ref):
+    """The Gelato order with our orderReferenceId, or None."""
+    st, res = _post(config.ORDER_API + ":search", {"orderReferenceIds": [str(order_ref)], "limit": 5})
+    if st == 200 and isinstance(res, dict):
+        for o in res.get("orders") or []:
+            if o.get("id") and str(o.get("orderReferenceId")) == str(order_ref):
+                return o
+    return None
+
+
+def recover(order_ref):
+    """After a slow or lost reply, find the order if Gelato made it."""
+    import time
+    for n in range(LOOKUP_TRIES):
+        found = find_order(order_ref)
+        if found:
+            return found
+        if n + 1 < LOOKUP_TRIES:
+            time.sleep(LOOKUP_PAUSE)
+    return None
+
+
+def charged(result):
+    """What Gelato bills for an order, from its order record (the 'contract'
+    receipt's total, tax included), or None when the reply doesn't say."""
+    if not isinstance(result, dict):
+        return None
+    for r in result.get("receipts") or []:
+        if (r.get("type") or "").lower() == "contract" and r.get("total") not in (None, ""):
+            try:                       # a draft reports totalInclVat 0, so add the tax ourselves
+                return round(float(r["total"]) + float(r.get("totalVat") or 0), 2)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 def create_order(payload):
-    """Returns (status_code, response_json). Honors config.GELATO_MODE."""
+    """Returns (status_code, response_json). Honors config.GELATO_MODE.
+    A reply that doesn't prove the order failed (no answer in time, network or
+    server error) is checked by looking the order up by its orderReferenceId."""
     mode = config.GELATO_MODE
     if mode == "dry":
         return 0, {"mode": "dry", "note": "No Gelato call made. Payload saved for review.", "payload": payload}
+    if not config.GELATO_API_KEY:        # draft/live with no key must FAIL, never pass as a dry run
+        return 0, {"error": "GELATO_API_KEY is not set, so nothing was sent to Gelato"}
     if mode == "draft":
         payload = dict(payload, orderType="draft")
     # mode == 'live' keeps orderType 'order'
-    return _post(config.ORDER_API, payload)
+    st, res = _post(config.ORDER_API, payload, timeout=ORDER_TIMEOUT)
+    if (st == 0 or st >= 500) and payload.get("orderReferenceId"):
+        found = recover(payload["orderReferenceId"])
+        if found:
+            return 200, dict(found, recovered=True, first_reply={"status": st, "error": str((res or {}).get("error"))[:300]})
+    return st, res
 
 def quote(order_ref, customer_ref, products, recipient):
     """Best-effort price/shipping quote. Returns (status, json) or (0, {...})."""

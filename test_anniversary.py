@@ -54,7 +54,7 @@ anniversary.hire_date_for = lambda e: anniversary.parse_hire(HIRES.get((e or "")
 PF = {"calls": [], "reply": None}
 
 
-def _pf_create(items, rcpt):
+def _pf_create(items, rcpt, external_id=None):
     PF["calls"].append(items)
     return PF["reply"] or (0, {"mode": "dry"})
 

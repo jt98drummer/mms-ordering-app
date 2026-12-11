@@ -105,7 +105,7 @@ function draw(){
       (hasPrint? '<div id="printQuote"><div class="sumrow"><span>Printing + shipping</span><span class="sub">enter address below</span></div></div>' : '')+
       '<div id="grandTot"></div>'+
       ctxHTML()+
-      payHTML(swagIdx.length)+
+      '<div id="payBox">'+payHTML(swagIdx.length)+'</div>'+
       (held? '<div class="capwarn">This is a personal order, so it\'s your swag only. Your business cards and documents '+
              'stay in your cart: once this order is placed, check out again to order them on the company card.</div>' : '')+
       '<h3 style="margin:14px 0 8px">Ship to</h3>'+
@@ -151,9 +151,14 @@ function annivWarn(){
     'If they\'re for a customer, an event or a new hire, choose that purpose instead and they\'ll go on the company card.</div>';
 }
 
-// Swag summary. Company card: catalog items + estimated shipping. Own card:
-// the EXACT amount their card pays — the vendor's charge for this order
-// (items, shipping, fees, sales tax) plus the card processing fee.
+// The swag quote in hand, if it is for the payment now chosen (switching payment
+// asks again; until then the other payment's figures must not show).
+function payKind(){ return pm==='personal'? 'personal' : 'company'; }
+function sq(){ return (swagQ && swagQ.pm===payKind())? swagQ : null; }
+// Swag summary. Company card: what the VENDORS bill MMS for it (their own quote:
+// items, shipping, setup fees, sales tax) - the same total the receipt shows.
+// Own card: the EXACT amount their card pays - the vendor's charge for this order
+// plus the card processing fee.
 function drawSwagSum(){
   const el=document.getElementById('swagSum'); if(!el) return;
   if(pm==='anniversary'){
@@ -165,34 +170,40 @@ function drawSwagSum(){
     return;
   }
   if(pm!=='personal'){
-    el.innerHTML='<div class="sumrow"><span>Swag items</span><span>'+money(swagGoods())+'</span></div>'+
-      '<div class="sumrow"><span>Swag shipping (est.)</span><span>'+money(swagShip())+'</span></div>';
+    const q=sq();
+    el.innerHTML='<div class="lbl" style="font-size:12px;font-weight:800;color:var(--navy);margin:2px 0 4px">Swag</div>'+
+      (q? q.parts.map(p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>').join('')+
+          (q.exact? '' : '<div class="fineprint" style="margin:0 0 4px">Estimated: the vendors are in test mode here.</div>')
+        : '<div class="sumrow"><span>Items</span><span>'+money(swagGoods())+'</span></div>'+
+          '<div class="sumrow"><span>Shipping, fees &amp; tax</span><span class="sub">'+esc(swagQErr||'getting exact price…')+'</span></div>');
     return;
   }
-  if(!swagQ){
+  if(!sq()){
     el.innerHTML='<div class="sumrow"><span>Swag on your card</span><span class="sub">'+esc(swagQErr||'getting exact price…')+'</span></div>';
     return;
   }
   el.innerHTML='<div class="lbl" style="font-size:12px;font-weight:800;color:var(--navy);margin:2px 0 4px">Swag: paid with your card</div>'+
-    swagQ.parts.map(p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>').join('');
+    sq().parts.map(p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>').join('');
 }
 async function runSwagQuote(){
-  if(pm!=='personal' || !groups().swag.length) return;
-  const s=shipObj(), my=++sqSeq;          // only the latest request may draw
+  if(pm==='anniversary' || !groups().swag.length) return;
+  const s=shipObj(), my=++sqSeq, kind=payKind();     // only the latest request may draw
   swagQ=null;
   if(!s.addressLine1||!s.city||!s.postCode){ swagQErr='enter address below'; drawSwagSum(); drawTotal(); return; }
   swagQErr=''; drawSwagSum(); drawTotal();
   try{
     const r=await fetch('/api/quote/swag',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({items:cartGet().filter(i=>i.type==='swag'),ship:s})});
+      body:JSON.stringify({items:cartGet().filter(i=>i.type==='swag'),ship:s,payment:kind})});
     const j=await r.json();
     if(my!==sqSeq) return;
-    if(j.ok){ swagQ=j; } else { swagQErr=j.error||'unavailable'; }
+    if(j.ok){ swagQ=Object.assign(j,{pm:kind}); } else { swagQErr=j.error||'unavailable'; }
   }catch(e){ if(my!==sqSeq) return; swagQErr='unavailable'; }
-  drawSwagSum(); drawTotal();
+  drawSwagSum(); drawTotal(); refreshPay();
 }
+// The payment box's budget message depends on the swag total, which arrives with the quote.
+function refreshPay(){ const b=document.getElementById('payBox'); if(b) b.innerHTML=payHTML(groups().swag.length); }
 
-// Order total = swag (items + est. shipping) + print (live Gelato quote incl. the
+// Order total = swag (the vendors' quote) + print (live Gelato quote incl. the
 // shipping speed picked). Shown only once every part of the order is priced.
 function drawTotal(){
   const el=document.getElementById('grandTot'); if(!el) return;
@@ -203,14 +214,16 @@ function drawTotal(){
     return;
   }
   if(pm==='personal'){
-    el.innerHTML=swagQ? '<div class="sumrow tot"><span>Your card total</span><span>'+money(swagQ.total)+'</span></div>'+
+    el.innerHTML=sq()? '<div class="sumrow tot"><span>Your card total</span><span>'+money(sq().total)+'</span></div>'+
       '<div class="fineprint taxnote">Includes sales tax, vendor fees and the card processing fee ('+esc(CARD_FEE)+'). MMS pays none of it.</div>' : '';
     return;
   }
   if(hasPrint && !printQ){ el.innerHTML=''; return; }
-  const t=(g.swag.length? swagGoods()+swagShip() : 0) + (printQ? printQ.items+printQ.shipping : 0);
+  if(g.swag.length && !sq()){ el.innerHTML=''; return; }
+  const t=(g.swag.length? sq().total : 0) + (printQ? printQ.items+printQ.shipping : 0);
   el.innerHTML='<div class="sumrow tot"><span>Order total</span><span>'+money(t)+'</span></div>'+
-    '<div class="fineprint taxnote">Plus sales tax, where the vendor charges it.</div>';
+    '<div class="fineprint taxnote">What the vendors bill MMS: shipping and every fee included, and sales tax wherever '+
+    'the vendor quotes it up front. This is the total accounting\'s receipt shows.</div>';
 }
 function pickShip(uid){
   if(!printQ||!printQ.options) return;
@@ -235,7 +248,7 @@ function payOpt(id, val, title, desc, disabled){
 function payHTML(hasSwag){
   if(!hasSwag) return '<div class="paynote">Company card (MMS). Business cards and documents are always charged to the company card.</div>';
   const mine=purpose===PERSONAL_USE, company=purpose && !mine;
-  const swagTotal=swagGoods()+swagShip();
+  const swagTotal=sq()? sq().total : swagGoods()+swagShip();
   const overBudget = BUDGET && swagTotal > BUDGET.remaining;
   const coDesc = (ROLE==='manager') ? 'Goes through right away. No budget or approval.'
     : (ROLE==='fse'

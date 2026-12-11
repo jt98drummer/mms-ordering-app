@@ -70,21 +70,30 @@ def current_user():
     return None
 
 
+def safe_next(url):
+    """Only a path on THIS site may be returned to after sign-in (never another site)."""
+    url = url or "/"
+    if not url.startswith("/") or url.startswith("//") or "\\" in url:
+        return "/"
+    return url
+
+
 def login_required(f):
     @functools.wraps(f)
     def wrap(*a, **k):
         if current_user():
             return f(*a, **k)
-        return redirect(url_for("login", next=request.path))
+        # keep the query string: an email's Approve button is /approvals?order=...
+        return redirect(url_for("login", next=request.full_path.rstrip("?")))
     return wrap
 
 
 def login():
     if not config.AUTH_ENABLED:
-        return redirect(request.args.get("next") or "/")
+        return redirect(safe_next(request.args.get("next")))
     flow = _cca().initiate_auth_code_flow(config.MS_SCOPES, redirect_uri=_redirect_uri())
     session["flow"] = flow
-    session["next"] = request.args.get("next") or "/"
+    session["next"] = safe_next(request.args.get("next"))
     return redirect(flow["auth_uri"])
 
 
@@ -110,7 +119,7 @@ def callback():
     except Exception:
         pass
     session["user"] = user
-    return redirect(session.pop("next", "/"))
+    return redirect(safe_next(session.pop("next", "/")))
 
 
 def logout():

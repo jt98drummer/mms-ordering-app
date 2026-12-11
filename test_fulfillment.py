@@ -114,6 +114,27 @@ def co(items, ship_method=None, payment="company"):
     return r.status_code, r.get_json()
 
 
+def client_as(email, role="manager"):
+    """A separate browser signed in as someone else (the approver), so the
+    orderer's own session in `c` is left alone."""
+    cl = app.app.test_client()
+    with cl.session_transaction() as s:
+        s["user"] = {"name": email.split("@")[0].title(), "email": email, "initials": "X",
+                     "role": role, "manager_email": "boss@mms.com"}
+    return cl
+
+
+def decide(key, action="approve", who="mgr@mms.com", reason="", cl=None, role="manager"):
+    """Press Approve / Reject on the Approvals page, as `who`."""
+    cl = cl or client_as(who, role)
+    return cl.post("/approvals/%s/decide" % key,
+                   data={"t": app._decide_token(who, key), "action": action, "reason": reason})
+
+
+def status_of(oid):
+    return (app._load_pending(oid) or {}).get("status")
+
+
 print("\n=== SHIPPING OPTIONS from a real Gelato quote ===")
 opts = gelato.shipping_options(LIVE_METHODS)
 check("three clear choices", [o["label"] for o in opts], ["Standard", "Expedited", "Fastest"])
@@ -174,24 +195,23 @@ check("mixed: only the print half got a receipt", len(RECEIPTS), 1)
 check("mixed: ops alerted about swag", len(ALERTS), 1)
 app._fulfill_swag = _real_fulfill
 
-print("\n=== APPROVAL LINKS: once only, honest on failure ===")
+print("\n=== APPROVALS: once only, honest on failure ===")
 as_user("emp@mms.com", "employee")
 st, j = co([dict(CARD, qty=100)], ship_method="usps_priority_mail_standard")
-oid = j["orders"][0]["order_id"]
+oid, key = j["orders"][0]["order_id"], j.get("approval_key")
 check("employee print order pending", j["orders"][0]["status"], "pending")
-link = "/approve/%s/%s" % (oid, app._sig(oid))
 PLACED.clear()
 results = []
-ts = [threading.Thread(target=lambda: results.append(app.app.test_client().post(link).get_data(as_text=True)))
-      for _ in range(4)]
+ts = [threading.Thread(target=lambda: results.append(decide(key).headers.get("Location", ""))) for _ in range(4)]
 [t.start() for t in ts]; [t.join() for t in ts]
 check("4 simultaneous approve clicks -> exactly ONE Gelato order", len(PLACED), 1)
 check("approved order kept the picked shipping", PLACED[0]["shipmentMethodUid"] if PLACED else None,
       "usps_priority_mail_standard")
-check("one 'Approved' page, the rest 'Already'",
-      sorted("Approved" in r and "Already" not in r for r in results), [False, False, False, True])
-check("reject after approve is refused",
-      "Already" in c.post("/reject/%s/%s" % (oid, app._sig(oid))).get_data(as_text=True), True)
+check("one click placed it, the other three did nothing",
+      sorted(r.endswith("/approvals?done=" + key) for r in results), [False, False, False, True])
+r = decide(key, "reject")
+check("reject after approve is refused", (r.headers.get("Location", "").endswith("done=" + key), status_of(oid)),
+      (False, "placed"))
 
 # approved FSE over-budget swag where the vendor rejects -> no budget accrual
 as_user("fse2@mms.com", "fse")
@@ -201,12 +221,55 @@ sw = next(o for o in j["orders"] if o["kind"] == "swag")
 check("over-budget swag pending", sw["status"], "pending")
 app._fulfill_swag = lambda o: (_ for _ in ()).throw(RuntimeError("vendor down"))
 ALERTS.clear()
-page = c.post("/approve/%s/%s" % (sw["order_id"], app._sig(sw["order_id"]))).get_data(as_text=True)
-check("approver told it was NOT placed", "not placed" in page, True)
+mc = client_as("mgr@mms.com")
+r = decide(j["approval_key"], cl=mc)
+page = mc.get(r.headers.get("Location", "/approvals")).get_data(as_text=True)
+check("approver told it was NOT placed", "NOT placed" in page and "couldn" in page, True)
 check("failed approval accrues no budget", budget.spent("fse2@mms.com"), 0.0)
 check("ops alerted on failed approval", len(ALERTS), 1)
-check("order marked failed", (app._load_pending(sw["order_id"]) or {}).get("status"), "failed")
+check("order marked failed", status_of(sw["order_id"]), "failed")
 app._fulfill_swag = _real_fulfill
+
+print("\n=== ONLY THE APPROVER DECIDES: never the orderer, never a stranger ===")
+as_user("emp10@mms.com", "employee")
+st, j = co([dict(CARD, qty=100)])
+oid, key = j["orders"][0]["order_id"], j["approval_key"]
+PLACED.clear()
+own = decide(key, who="emp10@mms.com", role="employee")
+other = decide(key, who="mgr2@mms.com")
+forged = client_as("mgr@mms.com").post("/approvals/%s/decide" % key, data={"t": "0" * 24, "action": "approve"})
+check("the orderer can't approve their own order, another manager can't, a forged form does nothing",
+      (len(PLACED), status_of(oid), forged.headers.get("Location", "").endswith("msg=expired")), (0, "pending", True))
+listed = lambda who, role="manager": ("/approvals/%s/decide" % key) in client_as(who, role).get("/approvals").get_data(as_text=True)
+check("only the approver's Approvals page lists it",
+      (listed("mgr@mms.com"), listed("mgr2@mms.com"), listed("emp10@mms.com", "employee")), (True, False, False))
+pg = client_as("emp10@mms.com", "employee").get("/approvals?order=%s&do=approve" % key).get_data(as_text=True)
+check("the orderer opening the link is told it's their own request", "your own request" in pg, True)
+check("the approver sees an Approvals link with a count in the menu",
+      'href="/approvals"' in client_as("mgr@mms.com").get("/").get_data(as_text=True), True)
+old = c.get("/approve/%s/%s" % (oid, "0" * 16))
+oldp = c.post("/reject/%s/%s" % (oid, "0" * 16))
+check("an old email's Approve / Reject link only opens the Approvals page, it never acts",
+      (old.status_code, old.headers.get("Location", "").endswith("/approvals?order=%s&do=approve" % oid),
+       oldp.status_code, oldp.headers.get("Location", "").endswith("/approvals?order=%s&do=reject" % oid),
+       len(PLACED), status_of(oid)), (303, True, 303, True, 0, "pending"))
+_saved_backup = set(config.APPROVAL_BACKUP_EMAILS)
+config.APPROVAL_BACKUP_EMAILS = {"backup@mms.com"}
+decide(key, who="backup@mms.com")
+check("a backup approver (APPROVAL_BACKUP_EMAILS) can approve", (len(PLACED), status_of(oid)), (1, "placed"))
+check("...and the order records THEM as the approver, not the manager it was sent to",
+      (app._load_pending(oid) or {}).get("approver"), "backup@mms.com")
+as_user("backup@mms.com", "employee")
+st, j = co([dict(CARD, qty=100)])
+check("a backup approver's OWN order still goes to someone else",
+      (app._load_pending(j["approval_key"]) or {}).get("approver_pending") not in ("backup@mms.com", None), True)
+k2 = j["approval_key"]
+decide(k2, who="backup@mms.com")
+check("...and they can't approve it themselves", status_of(j["orders"][0]["order_id"]), "pending")
+config.APPROVAL_BACKUP_EMAILS = _saved_backup
+check("a manager's order never goes to the manager themselves",
+      app.approver_for({"email": "mgr@mms.com", "role": config.ROLE_MANAGER, "manager_email": "mgr@mms.com"})
+      != "mgr@mms.com", True)
 
 print("\n=== /files SERVES ONLY BUSINESS-CARD PDFs ===")
 pdfs = sorted(f for f in os.listdir(config.PRINT_DIR) if f.endswith(".pdf"))
@@ -258,7 +321,7 @@ def _fake_estimate(items, rcpt):
     return ESTV["v"]
 
 
-def _fake_pf_create(items, rcpt):
+def _fake_pf_create(items, rcpt, external_id=None):
     PF_ORDERS.append((items, rcpt))
     total = PFV["v"] if PFV["v"] is not None else ESTV["v"][1]["result"]["costs"]["total"]
     return 200, {"code": 200, "result": {"id": 999, "costs": {"total": str(total)}}}
@@ -435,39 +498,48 @@ check("...listing BOTH vendor orders",
       bool(m) and "Business Cards & Documents" in _shown(m[0]["html"]) and "Swag & Apparel" in _shown(m[0]["html"]),
       True)
 check("...with a combined total", bool(m) and "Combined total" in m[0]["html"], True)
-check("...and the sales-tax note", bool(m) and "before sales tax" in m[0]["html"], True)
+check("...and says the total includes shipping and fees", bool(m) and "shipping &amp; fees included" in m[0]["html"], True)
 check("no receipts while waiting for approval", RECEIPTS, [])
-link = __import__("re").search(r'/approve/([^/"]+)/([0-9a-f]+)', m[0]["html"]) if m else None
+key = j.get("approval_key")
+html_ = m[0]["html"].replace("&amp;", "&") if m else ""
+check("...its Approve and Reject buttons open the Approvals page",
+      ("/approvals?order=%s&do=approve" % key in html_, "/approvals?order=%s&do=reject" % key in html_), (True, True))
 # MMS mail goes through Microsoft Defender Safe Links: scanners OPEN the links in an email.
-# A visit must only show the order; nothing is placed or rejected until the button is pressed.
-rl0 = __import__("re").search(r'/reject/([^/"]+)/([0-9a-f]+)', m[0]["html"]) if m else None
+# Opening them, even signed in as the approver, must only SHOW the request.
 PLACED.clear(); MAILS.clear(); RECEIPTS.clear()
 _scan_fulfilled = []
 app._fulfill_swag = lambda o: _scan_fulfilled.append(o["oid"]) or {}
-seen = [c.get(x.group(0)).get_data(as_text=True) for x in (link, rl0) if x]
-check("opening Approve + Reject (as a mail scanner does) places and rejects NOTHING",
-      (len(PLACED), len(_scan_fulfilled), RECEIPTS, MAILS,
-       sorted((app._load_pending(o["order_id"]) or {}).get("status") for o in j["orders"])),
+mc = client_as(MGR)
+seen = [mc.get("/approvals?order=%s&do=%s" % (key, d)).get_data(as_text=True) for d in ("approve", "reject")]
+check("opening Approve + Reject places and rejects NOTHING",
+      (len(PLACED), len(_scan_fulfilled), RECEIPTS, MAILS, sorted(status_of(o["order_id"]) for o in j["orders"])),
       (0, 0, [], [], ["pending", "pending"]))
-check("...each link shows the order and ONE confirm button",
-      [("Approve this order?" in seen[0], 'method="post"' in seen[0], "Bella" in seen[0] or "T-Shirt" in seen[0],
-        "Business cards" in seen[0]), ("Reject this order?" in seen[1], 'method="post"' in seen[1])]
-      if len(seen) == 2 else None, [(True, True, True, True), (True, True)])
+form = 'action="/approvals/%s/decide"' % key
+check("...the page shows who asked, what, and ONE Approve / Reject form for this request",
+      [("emp9" in x, x.count(form), "Business cards" in x, any(w in x for w in ("T-Shirt", "Tee", "Bella")),
+        'value="approve"' in x, 'value="reject"' in x) for x in seen],
+      [(True, 1, True, True, True, True)] * 2)
 app._fulfill_swag = _real_fulfill
 PLACED.clear(); MAILS.clear(); RECEIPTS.clear()
 fulfilled = []
 app._fulfill_swag = lambda o: fulfilled.append(o["oid"]) or {}
-page = c.post(link.group(0)).get_data(as_text=True) if link else ""
+r = decide(key, cl=mc)
+page = mc.get(r.headers.get("Location", "/approvals")).get_data(as_text=True)
 check("ONE approve click places the Gelato order", len(PLACED), 1)
 check("...AND the swag order", len(fulfilled), 1)
 check("...and sends ONE combined receipt", len(RECEIPTS), 1)
 check("...that lists both vendor orders", bool(MAILS) and "This checkout made 2 orders" in MAILS[-1]["html"], True)
-check("approver page says Approved", "Approved" in page and "NOT placed" not in page, True)
-check("clicking the same link again does nothing",
-      ("Already" in c.post(link.group(0)).get_data(as_text=True), len(PLACED), len(fulfilled)) if link else None,
-      (True, 1, 1))
-check("both orders are now placed",
-      sorted((app._load_pending(o["order_id"]) or {}).get("status") for o in j["orders"]), ["placed", "placed"])
+check("...and names the manager who pressed Approve", bool(MAILS) and MGR in MAILS[-1]["html"], True)
+_banner = page.split('class="ap-banner', 1)[-1].split("</div>", 1)[0]
+check("approver page says Approved", ("Approved and placed" in _banner, "NOT placed" in _banner), (True, False))
+r2 = decide(key, cl=mc)
+check("pressing Approve again does nothing",
+      (r2.headers.get("Location", "").endswith("done=" + key), len(PLACED), len(fulfilled)), (False, 1, 1))
+check("both orders are now placed", sorted(status_of(o["order_id"]) for o in j["orders"]), ["placed", "placed"])
+check("...each recorded as approved by the manager who clicked",
+      [(app._load_pending(o["order_id"]) or {}).get("approver") for o in j["orders"]], [MGR, MGR])
+check("...and the request moves to 'You decided recently'",
+      "You decided recently" in mc.get("/approvals").get_data(as_text=True), True)
 app._fulfill_swag = _real_fulfill
 
 MAILS.clear()
@@ -484,13 +556,12 @@ check("employee, cards only -> ONE email listing only cards",
 
 MAILS.clear()
 st, j = co([dict(CARD, qty=100), DOC, TEE])
-m = mails_to(MGR)
-rl = __import__("re").search(r'/reject/([^/"]+)/([0-9a-f]+)', m[0]["html"]) if m else None
 MAILS.clear()
-c.post(rl.group(0)) if rl else None
-check("ONE reject click rejects both orders",
-      sorted((app._load_pending(o["order_id"]) or {}).get("status") for o in j["orders"]), ["rejected", "rejected"])
-check("...and the employee gets ONE 'not approved' email", len(mails_to("emp9@mms.com")), 1)
+decide(j["approval_key"], "reject", reason="Not in this quarter's plan")
+check("ONE reject click rejects both orders", sorted(status_of(o["order_id"]) for o in j["orders"]), ["rejected", "rejected"])
+em = mails_to("emp9@mms.com")
+check("...and the employee gets ONE 'not approved' email", len(em), 1)
+check("...with the manager's reason", bool(em) and "Not in this quarter" in __import__("html").unescape(em[0]["html"]), True)
 
 as_user("fse7@mms.com", "fse")
 budget._save({"fse7@mms.com": {budget.period_key(): 249.0}})
@@ -509,8 +580,9 @@ st, j = co([CARD, DOC, TEE])
 check("manager, both vendors: ONE combined receipt", len(RECEIPTS), 1)
 check("...no approval email at all", [x for x in MAILS if x["subject"].startswith("[MMS Approval]")], [])
 
-print("\n=== CART SHOWS 'PLUS SALES TAX' ===")
-check("cart page carries the sales-tax note", "Plus sales tax" in c.get("/cart").get_data(as_text=True), True)
+print("\n=== CART SAYS ITS TOTAL IS WHAT THE VENDORS BILL ===")
+check("cart page says the total is the vendors' full bill (the receipt's total)",
+      "This is the total accounting" in c.get("/cart").get_data(as_text=True), True)
 
 print("\n" + ("ALL FULFILLMENT CHECKS PASSED" if not FAILS else "%d FAILED: %s" % (len(FAILS), FAILS)))
 sys.exit(1 if FAILS else 0)

@@ -10,3 +10,15 @@
 # (Added 2026-12-10, before the first live test order.)
 timeout = 120
 graceful_timeout = 30
+
+# Threads (added 2026-12-10, after the first live-site test order). Gunicorn's
+# default is ONE sync worker that serves one request at a time. While an approval
+# request waited on Printful, Printful asked THIS server for the logo file it had
+# to print (/asset/print/...), and nobody could answer it: Printful took ~42 s,
+# our 40 s wait ran out, and the order was reported "NOT placed" although
+# Printful had created it. With threads, the logo download is served while the
+# approval waits, and a slow approval no longer freezes the store for everyone.
+# The money code is safe across threads: budgets, the anniversary ledger and
+# order claims use OS file locks / O_EXCL files, which hold between threads too.
+worker_class = "gthread"
+threads = 8

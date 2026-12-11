@@ -33,7 +33,7 @@ CAT = {i["id"]: i for i in json.load(open(os.path.join(config.BASE_DIR, "swag_ca
                                           encoding="utf-8"))}
 
 captured = []
-printful.create_order = lambda items, r: (captured.extend(items), (0, {"mode": "dry"}))[1]
+printful.create_order = lambda items, r, external_id=None: (captured.extend(items), (0, {"mode": "dry"}))[1]
 # Run fully offline: variant resolution is validated separately (all catalog
 # colour/size combos resolve against the live Printful catalog). Here we only
 # assert how the print file is placed on whatever variant is chosen.

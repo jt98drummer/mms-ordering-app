@@ -86,6 +86,11 @@ MAIL_REDIRECT_TO = _get("MAIL_REDIRECT_TO", "").strip()
 ACCOUNTING_EMAIL  = _get("ACCOUNTING_EMAIL", "accounting@mmsinconline.com")
 # Where a manager's own over-limit order escalates (no self-approval).
 ESCALATION_EMAIL  = _get("ESCALATION_EMAIL", NOTIFY_EMAIL)
+# Backup approvers (comma-separated): they see and can decide EVERY request on the
+# /approvals page, e.g. while a manager is away. Blank = only the person's own
+# manager (from Microsoft 365) can decide. Nobody can ever approve their own order.
+APPROVAL_BACKUP_EMAILS = set(e.strip().lower() for e in
+    _get("APPROVAL_BACKUP_EMAILS", "").split(",") if e.strip())
 
 # --- Roles / tiers ---
 ROLE_MANAGER, ROLE_FSE, ROLE_EMPLOYEE = "manager", "fse", "employee"

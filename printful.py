@@ -47,14 +47,57 @@ def store_id():
         _store_cache["id"] = str(lst[0].get("id"))
     return _store_cache["id"]
 
-def create_order(items, recipient):
-    """items: [{variant_id, quantity, files:[{url}]}]. Honors config.PRINTFUL_MODE."""
+# Creating an order can take Printful well over 40 s: the first live-site test order
+# (2026-12-10) took ~42 s, so the old 40 s limit reported "NOT placed" for an order
+# Printful had in fact created. Wait longer, and before calling an order failed,
+# look it up by OUR order number (external_id).
+ORDER_TIMEOUT = 90
+LOOKUP_TRIES = 6            # look this many times ...
+LOOKUP_PAUSE = 5            # ... this many seconds apart (tests set 0)
+
+
+def find_order(external_id):
+    """The Printful order we created with this external_id, or None."""
+    st, res = _req("GET", "/orders/@%s" % external_id)
+    if st == 200 and isinstance(res, dict) and isinstance(res.get("result"), dict):
+        return res["result"]
+    return None
+
+
+def _maybe_created(status, result):
+    """A reply that does NOT prove the order wasn't created: no answer in time, a
+    network error, a Printful server error, or 'this external id already exists'."""
+    if status == 0 or status >= 500:
+        return True
+    err = str((result or {}).get("error") if isinstance(result, dict) else result).lower()
+    return status in (400, 409) and "external" in err and ("exist" in err or "already" in err)
+
+
+def recover(external_id):
+    """After a reply that leaves it unclear, find the order if Printful made it.
+    Printful can still be creating it for a while, so look a few times."""
+    import time
+    for n in range(LOOKUP_TRIES):
+        found = find_order(external_id)
+        if found:
+            return found
+        if n + 1 < LOOKUP_TRIES:
+            time.sleep(LOOKUP_PAUSE)
+    return None
+
+
+def create_order(items, recipient, external_id=None):
+    """items: [{variant_id, quantity, files:[{url}]}]. Honors config.PRINTFUL_MODE.
+    external_id = our order number: Printful keeps it on the order, so a slow or
+    lost reply can be checked instead of guessed (see recover())."""
     mode = config.PRINTFUL_MODE
     if mode == "dry":
         return 0, {"mode": "dry", "note": "No Printful call made.", "items": items}
     if not config.PRINTFUL_API_KEY:      # draft/live with no key must FAIL, never pass as a dry run
         return 0, {"error": "PRINTFUL_API_KEY is not set, so nothing was sent to Printful"}
     payload = {"recipient": recipient, "items": items, "confirm": (mode == "live")}
+    if external_id:
+        payload["external_id"] = str(external_id)
     hdrs = _headers()
     sid = store_id()
     if sid:
@@ -63,12 +106,18 @@ def create_order(items, recipient):
     try:
         req = urllib.request.Request(API + "/orders", data=json.dumps(payload).encode("utf-8"),
                                      headers=hdrs, method="POST")
-        with urllib.request.urlopen(req, timeout=40) as r:
+        with urllib.request.urlopen(req, timeout=ORDER_TIMEOUT) as r:
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        return e.code, {"error": e.read().decode("utf-8", "ignore")}
+        st, res = e.code, {"error": e.read().decode("utf-8", "ignore")}
     except Exception as e:
-        return 0, {"error": str(e)}
+        st, res = 0, {"error": str(e)}
+    if external_id and _maybe_created(st, res):
+        found = recover(external_id)
+        if found:
+            return 200, {"result": found, "recovered": True,
+                         "first_reply": {"status": st, "error": str((res or {}).get("error"))[:300]}}
+    return st, res
 
 def estimate_costs(items, recipient):
     """What Printful will charge MMS for exactly this order — items, shipping,
