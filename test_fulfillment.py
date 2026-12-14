@@ -502,15 +502,15 @@ check("...and says the total includes shipping and fees", bool(m) and "shipping 
 check("no receipts while waiting for approval", RECEIPTS, [])
 key = j.get("approval_key")
 html_ = m[0]["html"].replace("&amp;", "&") if m else ""
-check("...its Approve and Reject buttons open the Approvals page",
-      ("/approvals?order=%s&do=approve" % key in html_, "/approvals?order=%s&do=reject" % key in html_), (True, True))
+check("...its ONE button, 'Approve / reject order', opens the Approvals page at this request",
+      ('/approvals?order=%s"' % key in html_, "Approve / reject order" in html_, "&do=" in html_), (True, True, False))
 # MMS mail goes through Microsoft Defender Safe Links: scanners OPEN the links in an email.
 # Opening them, even signed in as the approver, must only SHOW the request.
 PLACED.clear(); MAILS.clear(); RECEIPTS.clear()
 _scan_fulfilled = []
 app._fulfill_swag = lambda o: _scan_fulfilled.append(o["oid"]) or {}
 mc = client_as(MGR)
-seen = [mc.get("/approvals?order=%s&do=%s" % (key, d)).get_data(as_text=True) for d in ("approve", "reject")]
+seen = [mc.get(u_).get_data(as_text=True) for u_ in ("/approvals?order=%s" % key, "/approvals?order=%s&do=reject" % key)]
 check("opening Approve + Reject places and rejects NOTHING",
       (len(PLACED), len(_scan_fulfilled), RECEIPTS, MAILS, sorted(status_of(o["order_id"]) for o in j["orders"])),
       (0, 0, [], [], ["pending", "pending"]))
@@ -538,8 +538,11 @@ check("pressing Approve again does nothing",
 check("both orders are now placed", sorted(status_of(o["order_id"]) for o in j["orders"]), ["placed", "placed"])
 check("...each recorded as approved by the manager who clicked",
       [(app._load_pending(o["order_id"]) or {}).get("approver") for o in j["orders"]], [MGR, MGR])
-check("...and the request moves to 'You decided recently'",
-      "You decided recently" in mc.get("/approvals").get_data(as_text=True), True)
+hist = mc.get("/approvals?tab=history").get_data(as_text=True)
+check("...and it moves to the History tab: who, what, total, 'Approved', decided by 'You'",
+      ('id="req-%s"' % key in hist, "emp9" in hist, 'class="st approved">Approved<' in hist, ">You<" in hist,
+       "/approvals/%s/decide" % key in hist), (True, True, True, True, False))
+check("...and is gone from Waiting for you", "/approvals/%s/decide" % key in mc.get("/approvals").get_data(as_text=True), False)
 app._fulfill_swag = _real_fulfill
 
 MAILS.clear()
@@ -562,6 +565,65 @@ check("ONE reject click rejects both orders", sorted(status_of(o["order_id"]) fo
 em = mails_to("emp9@mms.com")
 check("...and the employee gets ONE 'not approved' email", len(em), 1)
 check("...with the manager's reason", bool(em) and "Not in this quarter" in __import__("html").unescape(em[0]["html"]), True)
+hist = client_as(MGR).get("/approvals?tab=history&order=%s" % j["approval_key"]).get_data(as_text=True)
+check("...History shows it Rejected, with the reason, opened at that request",
+      ('class="st rejected">Rejected<' in hist, "Not in this quarter" in __import__("html").unescape(hist),
+       ('id="req-%s" open' % j["approval_key"]) in hist), (True, True, True))
+
+print("\n=== THE APPROVALS TAB ===")
+nav = lambda cl: 'href="/approvals"' in cl.get("/swag").get_data(as_text=True)
+pv = app.app.test_client()
+with pv.session_transaction() as s_:
+    s_["user"] = {"name": "Preview", "email": "someone@mms.com", "initials": "P", "role": config.ROLE_EMPLOYEE,
+                  "manager_email": "mgr@mms.com"}
+    s_["role_override"] = config.ROLE_MANAGER
+_saved_pv = set(config.ROLE_PREVIEW_EMAILS)
+config.ROLE_PREVIEW_EMAILS = {"someone@mms.com"}
+check("a manager sees the Approvals tab (also when previewing the Manager role)",
+      (nav(client_as("newmgr@mms.com")), nav(pv)), (True, True))
+config.ROLE_PREVIEW_EMAILS = _saved_pv
+check("an employee who is nobody's approver doesn't", nav(client_as("emp55@mms.com", "employee")), False)
+check("an approver with no Manager role in the store still does (Microsoft 365 says they're someone's manager)",
+      nav(client_as("mgr@mms.com", "employee")), True)
+
+print("\n=== HISTORY INCLUDES APPROVALS FROM BEFORE THE PAGE EXISTED ===")
+old_oid = "PRNT-20261210-222822-280"
+json.dump({"oid": old_oid, "store": "Business Cards & Documents", "status": "placed", "orderer": "Old Requester",
+           "orderer_email": "oldreq@mms.com", "approver_pending": "mgr@mms.com", "approver": "mgr@mms.com",
+           "print_lines": [{"kind": "card", "qty": 25, "emp": {"name": "Old Requester"}}], "items": [],
+           "total": "$15.16", "lines": []}, open(os.path.join(config.PENDING_DIR, old_oid + ".json"), "w"))
+mark = os.path.join(config.PENDING_DIR, "approvals-index.backfilled")
+os.path.exists(mark) and os.remove(mark)
+hist = client_as(MGR).get("/approvals?tab=history").get_data(as_text=True)
+check("an order approved from the old email buttons shows in History as Approved",
+      ('id="req-%s"' % old_oid in hist, "Old Requester" in hist, "25 business cards" in hist), (True, True, True))
+check("...added once (the backfill doesn't run again)", os.path.exists(mark), True)
+
+print("\n=== REHEARSING ALONE: approve your own request ONLY while nothing is live ===")
+_saved_pv = set(config.ROLE_PREVIEW_EMAILS)
+config.ROLE_PREVIEW_EMAILS = {"tester@mms.com"}
+as_user("tester@mms.com", "employee")
+PLACED.clear()
+st, j = co([dict(CARD, qty=100)])
+key, oid = j["approval_key"], j["orders"][0]["order_id"]
+_mode = config.GELATO_MODE
+config.GELATO_MODE, _gk = "live", config.GELATO_API_KEY
+page = client_as("tester@mms.com", "employee").get("/approvals").get_data(as_text=True)
+decide(key, who="tester@mms.com", role="employee")
+check("a vendor is LIVE -> the tester can't approve their own order (not listed, form refused)",
+      ("/approvals/%s/decide" % key in page, len(PLACED), status_of(oid)), (False, 0, "pending"))
+config.GELATO_MODE = _mode
+page = client_as("tester@mms.com", "employee").get("/approvals").get_data(as_text=True)
+check("nothing live -> it's listed for them, marked as their own test request",
+      ("/approvals/%s/decide" % key in page, "Test mode: this is your own request" in page), (True, True))
+decide(key, who="tester@mms.com", role="employee")
+check("...and approving it places it (in test mode), recorded as approved by the tester",
+      (len(PLACED), status_of(oid), (app._load_pending(oid) or {}).get("approver")), (1, "placed", "tester@mms.com"))
+as_user("notpreview@mms.com", "employee")
+st, j = co([dict(CARD, qty=100)])
+decide(j["approval_key"], who="notpreview@mms.com", role="employee")
+check("anyone else still can't approve their own, even in test mode", status_of(j["orders"][0]["order_id"]), "pending")
+config.ROLE_PREVIEW_EMAILS = _saved_pv
 
 as_user("fse7@mms.com", "fse")
 budget._save({"fse7@mms.com": {budget.period_key(): 249.0}})

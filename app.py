@@ -97,14 +97,19 @@ def inject_globals():
 
 
 def _approvals_nav(u):
-    """The header's Approvals link: shown to managers, backup approvers and anyone
-    with a request waiting for them, with how many are waiting."""
+    """The header's Approvals tab, with how many requests are waiting. Shown to every
+    manager (their real role OR the role they're previewing), backup approvers, and
+    anyone who is someone's approver in Microsoft 365 (a request was ever sent to
+    them, or they decided one), whatever their role in the store."""
     try:
         if not u or not u.get("email"):
             return None
-        n = len(_waiting_for(u["email"]))
-        show = (n > 0 or (u.get("real_role") or u.get("role")) == config.ROLE_MANAGER
-                or u["email"].strip().lower() in config.APPROVAL_BACKUP_EMAILS)
+        me = u["email"].strip().lower()
+        idx = _aidx_load()
+        n = len(_waiting_for(me, idx))
+        show = (n > 0 or config.ROLE_MANAGER in (u.get("role"), u.get("real_role"))
+                or me in config.APPROVAL_BACKUP_EMAILS
+                or any(me in (e.get("approver"), e.get("decided_by")) for e in idx.values()))
         return {"n": n} if show else None
     except Exception:
         app.logger.exception("approvals count failed")
@@ -570,14 +575,13 @@ def _send_receipts(orders):
 def _send_receipt(o):
     return _send_receipts([o])
 
-def _approval_links(key):
-    """The email's Approve / Reject buttons. Both open the approver's private
-    Approvals page in the store (Jayce, 2026-12-10): sign-in required, the request
-    shown with everything the email shows, and nothing happens until the approver
-    presses Approve or Reject THERE. So a mail scanner opening the link does nothing,
-    a forwarded or CC'd copy can't approve, and the receipt names who really decided."""
-    base = config.PUBLIC_BASE_URL + "/approvals?order=" + key
-    return base + "&do=approve", base + "&do=reject"
+def _approval_link(key):
+    """The email's ONE button, "Approve / reject order" (Jayce, 2026-12-10): it opens
+    the approver's private Approvals page in the store at this request (sign-in
+    required), and they approve or reject it THERE. So a mail scanner opening the
+    link does nothing, a forwarded or CC'd copy can't approve, and the receipt names
+    who really decided."""
+    return config.PUBLIC_BASE_URL + "/approvals?order=" + key
 
 
 # ---- approvals index: which requests are waiting for whom ----
@@ -597,15 +601,39 @@ def _aidx_load():
         return {}
 
 
-def _aidx_set(key, **fields):
-    """Add / update one request in the index (file-locked: several threads)."""
+def _aidx_merge(entries, only_new=False):
+    """Add / update requests in the index (file-locked: several threads).
+    only_new: never touch a request that is already there."""
     with budget._FileLock(os.path.join(config.PENDING_DIR, "approvals-index.lock")):
         d = _aidx_load()
-        d.setdefault(key, {}).update(fields)
+        for key, fields in entries.items():
+            if only_new and key in d:
+                continue
+            d.setdefault(key, {}).update(fields)
         tmp = _aidx_path() + ".tmp"
         with open(tmp, "w") as f:
             json.dump(d, f, indent=1)
         os.replace(tmp, _aidx_path())
+
+
+def _aidx_set(key, **fields):
+    _aidx_merge({key: fields})
+
+
+def _short_items(orders):
+    """'100 business cards, 1 Instrumentation Training, 2 T-Shirt' for the history list."""
+    parts = []
+    for o in orders:
+        for l in o.get("print_lines") or []:
+            if l.get("kind") == "card":
+                parts.append("%s business cards" % l.get("qty"))
+            elif l.get("kind") == "doc":
+                d = catalog.by_id(l.get("id")) or {}
+                parts.append("%s %s" % (l.get("qty"), d.get("title") or l.get("title") or "document"))
+        for i in o.get("items") or []:
+            parts.append("%s %s" % (i.get("qty") or 1, i.get("name") or (SWAG_BY_ID.get(i.get("id")) or {}).get("name", "")))
+    text = ", ".join(p for p in parts if p.strip())
+    return text if len(text) <= 90 else text[:87].rsplit(",", 1)[0] + ", ..."
 
 
 def _aidx_entry(key, rec, orders):
@@ -613,7 +641,68 @@ def _aidx_entry(key, rec, orders):
             "orderer": (rec.get("orderer_email") or "").lower(),
             "orderer_name": orders[0].get("orderer", "") if orders else "",
             "oids": [o["oid"] for o in orders], "total": _total_of(orders) if orders else "",
+            "summary": _short_items(orders),
             "status": rec.get("status", "pending"), "created": _when(orders[0]["oid"]) if orders else ""}
+
+
+def _when_dt(t):
+    return _when("X-%s" % t.strftime("%Y%m%d-%H%M%S"))
+
+
+def _request_outcome(rec, orders):
+    """approved / partial / failed / rejected / pending for a request from its order
+    records, or None when it isn't an approval outcome (e.g. awaiting payment)."""
+    st = [o.get("status") for o in orders]
+    if rec.get("status") == "pending" and all(x == "pending" for x in st):
+        return "pending"
+    if st and all(x == "rejected" for x in st):
+        return "rejected"
+    placed = sum(1 for x in st if x == "placed")
+    if placed:
+        return "approved" if placed == len(st) else "partial"
+    if st and all(x in ("failed", "placed", "rejected") for x in st):
+        return "failed"
+    return None
+
+
+def _aidx_backfill():
+    """Once: add the requests decided before the Approvals page existed (2026-12-10,
+    approved straight from the email), so History shows them too."""
+    mark = os.path.join(config.PENDING_DIR, "approvals-index.backfilled")
+    if os.path.exists(mark):
+        return
+    try:
+        have, found = _aidx_load(), {}
+        for fn in sorted(os.listdir(config.PENDING_DIR)):
+            if not fn.endswith(".json") or fn.startswith("approvals-index"):
+                continue
+            try:
+                with open(os.path.join(config.PENDING_DIR, fn)) as f:
+                    rec = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if (not isinstance(rec, dict) or not rec.get("oid") or rec["oid"] in have
+                    or rec.get("approval_group") or not rec.get("approver_pending")):
+                continue
+            orders = _request_orders(rec)
+            out = _request_outcome(rec, orders) if orders else None
+            if not out:
+                continue
+            e = _aidx_entry(rec["oid"], dict(rec, status=out), orders)
+            if out != "pending":
+                d = next((o for o in orders if o.get("approver")), {})
+                when = d.get("decided_at") or datetime.datetime.fromtimestamp(
+                    os.path.getmtime(os.path.join(config.PENDING_DIR, fn))).isoformat(timespec="seconds")
+                e.update(decided_by=(d.get("approver") or "").lower(), decided_by_name=d.get("approver_name", ""),
+                         decided_at=when, decided_at_h=_when_dt(datetime.datetime.fromisoformat(when)),
+                         reason=d.get("reject_reason", ""))
+            found[rec["oid"]] = e
+        if found:
+            _aidx_merge(found, only_new=True)
+        with open(mark, "w") as f:
+            f.write(datetime.datetime.now().isoformat(timespec="seconds"))
+    except Exception:
+        app.logger.exception("approvals history backfill failed")
 
 
 def _approval_reason(orders):
@@ -638,7 +727,7 @@ def _approval_message(orders, approver_email, key=None):
     if isinstance(orders, dict):
         orders = [orders]
     o0 = orders[0]
-    ok_url, no_url = _approval_links(key or o0["oid"])
+    review_url = _approval_link(key or o0["oid"])
     m = md.Mail()
     total = _total_of(orders)
     who = md.esc(o0["orderer"])
@@ -657,15 +746,13 @@ def _approval_message(orders, approver_email, key=None):
     if len(orders) > 1:
         blocks.append(md.costs([], "Combined total", md.esc(total), "both orders, %s" % TOTAL_SUB))
     blocks += _card_previews(m, orders)
-    blocks.append(md.buttons([("Approve &amp; place %s" % ("both orders" if len(orders) > 1 else "order"),
-                               ok_url, "approve"), ("Reject", no_url, "outline")]))
+    blocks.append(md.buttons([("Approve / reject order", review_url, "primary")]))
     html = md.page(m, "approval", "Approval needed", "%s is requesting %s" % (who, md.esc(total)),
                    "%s on the company card" % md.esc(_stores_text(orders)), blocks,
-                   foot=("Each button opens your <b>Approvals</b> page in the MMS store (sign in with your MMS "
-                         "account), where every request waiting for you is listed. Nothing happens until you press "
-                         "Approve or Reject there. One decision covers everything above. <b>Approve</b> places the "
-                         "order and sends accounting the receipt. <b>Reject</b> tells %s, and nothing is ordered. %s"
-                         % (who, TAX_NOTE)),
+                   foot=("The button opens your <b>Approvals</b> page in the MMS store (sign in with your MMS "
+                         "account). Approve or reject the order there; nothing happens until you do. One decision "
+                         "covers everything above. Approving places the order and sends accounting the receipt. "
+                         "Rejecting tells %s, and nothing is ordered. %s" % (who, TAX_NOTE)),
                    preheader="%s is requesting %s for %s." % (who, md.esc(total), md.esc(o0.get("purpose"))))
     stores = " + ".join(o["store"] for o in orders)
     subj = "[MMS Approval] %s - %s - %s" % (o0["orderer"], stores, total)
@@ -2336,12 +2423,22 @@ def _request_orders(rec):
 KEY_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
+def _self_test(me):
+    """Rehearsing alone (Jayce, 2026-12-10): while NO vendor is live, so nothing can
+    be produced or charged, a role-preview user (ROLE_PREVIEW_EMAILS) may approve
+    their OWN requests, so one person can run a draft rehearsal start to finish.
+    The moment any vendor is live, nobody can approve their own order."""
+    return (me or "").strip().lower() in config.ROLE_PREVIEW_EMAILS and "live" not in _vendor_modes().values()
+
+
 def _can_decide(email, rec):
     """The request's approver, or a backup approver (APPROVAL_BACKUP_EMAILS).
-    Never the person who asked for it."""
+    Never the person who asked for it (except a test rehearsal, see _self_test)."""
     me = (email or "").strip().lower()
-    if not me or me == (rec.get("orderer_email") or "").strip().lower():
+    if not me:
         return False
+    if me == (rec.get("orderer_email") or "").strip().lower():
+        return _self_test(me)
     return me == (rec.get("approver_pending") or "").strip().lower() or me in config.APPROVAL_BACKUP_EMAILS
 
 
@@ -2352,16 +2449,25 @@ def _decide_token(email, key):
     return hmac.new(config.SECRET_KEY.encode(), msg.encode(), hashlib.sha256).hexdigest()[:24]
 
 
-def _waiting_for(email):
+def _waiting_for(email, idx=None):
     """Keys of the requests this person can decide now, oldest first."""
     me = (email or "").strip().lower()
     if not me:
         return []
-    backup = me in config.APPROVAL_BACKUP_EMAILS
-    idx = _aidx_load()
-    keys = [k for k, e in idx.items()
-            if e.get("status") == "pending" and e.get("orderer") != me and (backup or e.get("approver") == me)]
+    backup, own_ok = me in config.APPROVAL_BACKUP_EMAILS, _self_test(me)
+    idx = _aidx_load() if idx is None else idx
+    keys = [k for k, e in idx.items() if e.get("status") == "pending" and (
+            own_ok if e.get("orderer") == me else (backup or e.get("approver") == me))]
     return sorted(keys, key=lambda k: (idx[k].get("oids") or [k])[0].split("-", 1)[-1])
+
+
+def _history_for(me, idx):
+    """[(key, entry)] decided requests this person approves for, decided, or (in a
+    test rehearsal) asked for themselves; newest decision first."""
+    own_ok = _self_test(me)
+    keys = [(k, e) for k, e in idx.items() if e.get("status") not in (None, "pending") and (
+            me in (e.get("approver"), e.get("decided_by")) or (own_ok and e.get("orderer") == me))]
+    return sorted(keys, key=lambda kv: kv[1].get("decided_at") or "", reverse=True)
 
 
 def _copies(n):
@@ -2412,7 +2518,11 @@ def _request_view(key, entry, me):
                 cards.append({"name": emp.get("name", ""), "front": _web_items({"print_lines": [l]})[0]["img"],
                               "back": "/asset/backs/%s.png?v=%d" % (kind, _file_v(os.path.join(config.ASSET_DIR, "backs"), kind + ".png")),
                               "back_name": _BACK_NAMES[kind]})
-    status = rec.get("status") if rec.get("status") != "processed" else (entry or {}).get("status", "approved")
+    status = (entry or {}).get("status") or rec.get("status")
+    if status == "processed":
+        status = _request_outcome(rec, orders) or "approved"
+    dec_email = ((entry or {}).get("decided_by") or o0.get("approver") or "").lower()
+    dec_name = (entry or {}).get("decided_by_name") or o0.get("approver_name") or dec_email
     return {"key": key, "orderer": o0.get("orderer", ""), "orderer_email": o0.get("orderer_email", ""),
             "role": _ROLE_NAMES.get(o0.get("role"), o0.get("role") or ""), "requested": _when(o0["oid"]),
             "purpose": o0.get("purpose", ""), "recipient": o0.get("recipient_ctx", ""),
@@ -2424,37 +2534,35 @@ def _request_view(key, entry, me):
                        for o in orders],
             "cards": cards, "approver": rec.get("approver_pending", ""), "can": _can_decide(me, rec),
             "pending": rec.get("status") == "pending", "status": status,
+            "own": (o0.get("orderer_email") or "").strip().lower() == me,
             "token": _decide_token(me, key), "test_note": _mode_note(orders),
-            "decided_by": (entry or {}).get("decided_by_name") or (entry or {}).get("decided_by") or o0.get("approver", ""),
-            "decided_at": (entry or {}).get("decided_at_h", ""), "reason": (entry or {}).get("reason", ""),
+            "summary": (entry or {}).get("summary") or _short_items(orders),
+            "decided_by": dec_name, "decided_by_me": dec_email == me,
+            "decided_at": (entry or {}).get("decided_at_h", ""), "reason": (entry or {}).get("reason", "") or o0.get("reject_reason", ""),
             "results": [(o["store"], o["oid"], o.get("status")) for o in orders]}
 
 
 @app.route("/approvals")
 @auth.login_required
 def approvals():
+    """Two tabs: Waiting for you (decide here) and History (what was approved or
+    rejected, newest first, each one opens to the full request). The email's button
+    lands here at its request (?order=KEY)."""
     u = auth.current_user()
     me = (u.get("email") or "").strip().lower()
+    _aidx_backfill()
     focus = request.args.get("order") or ""
     focus = focus if KEY_RE.fullmatch(focus) else ""
     done = request.args.get("done") or ""
     done = done if KEY_RE.fullmatch(done) else ""
     idx = _aidx_load()
-    if focus and focus not in idx:
-        # a link from an email sent before this page existed: index that request now
-        rec = _load_pending(focus)
-        if rec and rec.get("approver_pending") and not rec.get("approval_group"):
-            orders = _request_orders(rec)
-            if orders:
-                _aidx_set(focus, **_aidx_entry(focus, rec, orders))
-                idx = _aidx_load()
-    waiting = [v for v in (_request_view(k, idx.get(k), me) for k in _waiting_for(me)) if v]
+    waiting = [v for v in (_request_view(k, idx.get(k), me) for k in _waiting_for(me, idx)) if v]
     for v in waiting:
         if not v["pending"]:                         # decided some other way: fix the index
             _aidx_set(v["key"], status=v["status"])
     waiting = [v for v in waiting if v["pending"]]
-    decided = sorted(((k, e) for k, e in idx.items() if e.get("decided_by") == me and e.get("status") != "pending"),
-                     key=lambda kv: kv[1].get("decided_at", ""), reverse=True)[:15]
+    hist = _history_for(me, idx)
+    tab = "history" if request.args.get("tab") == "history" else "waiting"
     notice = None
     if focus and focus not in [v["key"] for v in waiting] and focus != done:
         e = idx.get(focus)
@@ -2463,21 +2571,30 @@ def approvals():
             notice = {"kind": "missing", "text": "That request wasn't found. It may have been removed."}
         elif not v["pending"]:
             notice = {"kind": "done", "view": v}
-        elif v["orderer_email"].lower() == me:
+            if focus in [k for k, _e in hist]:
+                tab = "history"                      # open it there
+        elif v["own"]:
             notice = {"kind": "info", "text": "This is your own request, so you can't approve it. It's waiting for %s."
                       % (v["approver"] or "your manager")}
         else:
             notice = {"kind": "info", "text": "This request is waiting for %s. Only they%s can approve or reject it."
                       % (v["approver"] or "the requester's manager",
                          " or a backup approver" if config.APPROVAL_BACKUP_EMAILS else "")}
+    history = []
+    if tab == "history":
+        history = [v for v in (_request_view(k, e, me) for k, e in hist[:HISTORY_ROWS]) if v]
     paused = request.args.get("msg") == "paused"
-    return render_template("approvals.html", waiting=waiting, focus=focus,
+    return render_template("approvals.html", tab=tab, waiting=waiting, history=history, n_history=len(hist),
+                           history_cut=len(hist) > HISTORY_ROWS, focus=focus,
                            want=request.args.get("do") if request.args.get("do") in ("approve", "reject") else "",
                            done=_request_view(done, idx.get(done), me) if done and done in idx else None,
-                           decided=[dict(e, key=k) for k, e in decided], notice=notice,
+                           notice=notice, self_test=_self_test(me),
                            expired=request.args.get("msg") == "expired",
                            busy=request.args.get("msg") == "busy",
                            paused=_mode_problem(_vendor_modes().keys()) if paused else "")
+
+
+HISTORY_ROWS = 60
 
 
 @app.route("/approvals/<key>/decide", methods=["POST"])

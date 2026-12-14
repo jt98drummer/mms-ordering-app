@@ -265,8 +265,9 @@ check("approval: the WHAT (each product, the card front + back) and the WHY (pur
        if x not in ap["html"]], [])
 check("...a picture for every product plus the card's front and back (and the logo)", len(ap["images"]), 6)
 _href = ap["html"].replace("&amp;", "&")          # an href's & is written &amp; in HTML
-check("...Approve and Reject buttons open the Approvals page", ("/approvals?order=APRV-SAMPLE&do=approve" in _href,
-      "/approvals?order=APRV-SAMPLE&do=reject" in _href), (True, True))
+check("...ONE 'Approve / reject order' button, opening the Approvals page at this request",
+      ('href="https://' in _href or 'href="http' in _href, "/approvals?order=APRV-SAMPLE\"" in _href,
+       "Approve / reject order" in ap["html"], "&do=" in _href, _href.count("/approvals?order=")), (True, True, True, False, 1))
 rj = MSGS["rejection"]
 check("not approved: lists EXACTLY which products, says nothing was charged, goes to the orderer",
       ([x for x in (tee_name, "Business cards: Sample Employee", "MMS IA-NE-IL LINE LIST",

@@ -51,11 +51,33 @@
 .btn.approve{background:var(--ok)}.btn.approve:hover{background:#25632a}
 .ap-hint{font-size:12.5px;color:var(--muted)}
 .ap-working{display:none;font-weight:700;color:var(--navy);font-size:14px}
-.ap-dec{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:0;overflow:hidden}
-.ap-dec .row{display:grid;grid-template-columns:1.4fr .7fr .8fr 1fr;gap:12px;padding:11px 16px;border-top:1px solid var(--line);font-size:13.5px;align-items:center}
-.ap-dec .row:first-child{border-top:0}
-.ap-dec .row.h{background:var(--cloud);font-weight:800;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-.st{font-weight:800;font-size:12.5px;border-radius:999px;padding:3px 10px;display:inline-block}
+.ap-tabs{display:flex;gap:6px;margin:22px 0 16px;border-bottom:1px solid var(--line)}
+.ap-tabs a{display:inline-flex;align-items:center;gap:8px;padding:11px 16px;font-weight:800;font-size:15px;color:var(--muted);
+  text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
+.ap-tabs a:hover{color:var(--navy)}
+.ap-tabs a.on{color:var(--navy);border-bottom-color:var(--gold)}
+.ap-tabs .ap-count{font-size:12px;min-width:22px;height:22px}
+.ap-tabs a:not(.on) .ap-count{background:var(--line-2);color:var(--ink-2)}
+.ap-own{font-size:13px;background:var(--warn-bg);border:1px solid #f0e2ad;color:#5c4813;border-radius:var(--r-sm);padding:9px 12px;margin:0 0 12px}
+.ap-hist{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--sh-1)}
+.ap-hist-h,.ap-hrow>summary{display:grid;grid-template-columns:1.25fr 1.9fr .7fr 1fr 1.25fr 18px;gap:14px;align-items:center;padding:12px 18px}
+.ap-hist-h{background:var(--cloud);font-weight:800;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
+.ap-hrow{border-top:1px solid var(--line);scroll-margin-top:90px}
+.ap-hrow>summary{cursor:pointer;list-style:none;font-size:13.5px}
+.ap-hrow>summary::-webkit-details-marker{display:none}
+.ap-hrow>summary:hover{background:var(--cloud)}
+.ap-hrow[open]>summary{background:var(--navy-50)}
+.ap-hrow .nm{font-weight:800;color:var(--ink)}
+.ap-hrow .sm{font-size:12px;color:var(--muted)}
+.ap-hrow .what{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ap-hrow .tot{font-weight:800;color:var(--navy)}
+.ap-hrow .chev{color:var(--muted);transition:transform .15s}
+.ap-hrow[open] .chev{transform:rotate(90deg)}
+.ap-hbody{padding:16px 18px 4px;background:var(--cloud);border-top:1px solid var(--line)}
+.ap-hbody .ap-req{margin-bottom:14px}
+.ap-decision{font-size:14px;margin:0 0 12px;padding:10px 14px;border-radius:var(--r-sm);background:#fff;border:1px solid var(--line)}
+.ap-more{font-size:12.5px;color:var(--muted);padding:10px 18px;border-top:1px solid var(--line)}
+.st{font-weight:800;font-size:12px;border-radius:999px;padding:3px 10px;display:inline-block;white-space:nowrap}
 .st.approved,.st.placed{background:var(--ok-bg);color:var(--ok)}
 .st.rejected{background:var(--navy-50);color:var(--navy)}
 .st.partial,.st.failed{background:var(--warn-bg);color:var(--warn)}
@@ -63,10 +85,14 @@
   .ap-top,.ap-body,.ap-decide{padding-left:16px;padding-right:16px}
   .ap-facts{grid-template-columns:1fr}.ap-facts dt{margin-top:6px}
   .ap-costs{margin-left:0}
-  .ap-dec .row{grid-template-columns:1fr 1fr}
+  .ap-hist-h{display:none}
+  .ap-hrow>summary{grid-template-columns:1fr auto;gap:4px 12px}
+  .ap-hrow>summary .what{grid-column:1/-1}
+  .ap-hrow>summary .chev{display:none}
+  .ap-hbody{padding:12px 10px 2px}
 }
 </style>
-{% set st_names = {'approved': 'Approved & placed', 'placed': 'Placed', 'rejected': 'Rejected', 'partial': 'Approved, partly placed', 'failed': 'Approved, NOT placed', 'pending': 'Waiting'} %}
+{% set st_names = {'approved': 'Approved', 'placed': 'Approved', 'rejected': 'Rejected', 'partial': 'Approved, partly placed', 'failed': 'Approved, not placed', 'pending': 'Waiting'} %}
 
 {% macro request_card(v, decide) %}
 <section class="ap-req{{ ' focus' if v.key == focus }}" id="req-{{ v.key }}">
@@ -115,6 +141,7 @@
   </div>
   {% if decide %}
   <form class="ap-decide" method="post" action="/approvals/{{ v.key }}/decide" onsubmit="return working(this, event)">
+    {% if v.own %}<div class="ap-own"><b>Test mode: this is your own request.</b> You can approve it only because no vendor is live yet, so nothing is produced or charged. Once the vendors are live, only your manager can approve your orders.</div>{% endif %}
     <input type="hidden" name="t" value="{{ v.token }}">
     <label for="why-{{ v.key }}">Reason <span style="font-weight:600;color:var(--muted)">(optional; sent to {{ v.orderer.split(' ')[0] if v.orderer else 'them' }} if you reject)</span></label>
     <textarea id="why-{{ v.key }}" name="reason" maxlength="500" placeholder="e.g. Let's use the cards we already have"></textarea>
@@ -131,7 +158,7 @@
 
 <div class="wrap ap-wrap">
   <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><span>Approvals</span></nav>
-    <h2>Approvals</h2><span class="sub">Orders waiting for your OK, with everything the approval email shows. Only the approver sees a request here.</span></div></div>
+    <h2>Approvals</h2><span class="sub">Approve or reject your team's orders, and see what's been decided. Only the approver sees a request here.</span></div></div>
 
   {% if done %}
     {% set s = done.status %}
@@ -142,6 +169,7 @@
       {% else %}<b>Approved, but the vendor couldn't accept it,</b> so nothing was ordered or charged. The team has been alerted and will follow up.
       {% endif %}
       {% if s not in ('approved','rejected') %}<ul>{% for st, oid, r in done.results %}<li>{{ st }} ({{ oid }}): <b>{{ 'placed' if r == 'placed' else 'NOT placed' }}</b></li>{% endfor %}</ul>{% endif %}
+      <div style="margin-top:6px"><a href="/approvals?tab=history&amp;order={{ done.key }}">See it in History</a></div>
     </div>
   {% endif %}
   {% if expired %}<div class="ap-banner warn" role="alert"><b>That form had expired,</b> so nothing happened. Please press the button again below.</div>{% endif %}
@@ -149,28 +177,50 @@
   {% if paused %}<div class="ap-banner warn" role="alert"><b>Nothing was placed.</b> {{ paused }}</div>{% endif %}
   {% if notice %}
     {% if notice.kind == 'done' %}
-      <div class="ap-banner info" role="status">This request was already decided: <b>{{ st_names.get(notice.view.status, notice.view.status) }}</b>{% if notice.view.decided_by %} by {{ notice.view.decided_by }}{% endif %}{% if notice.view.decided_at %} on {{ notice.view.decided_at }}{% endif %}.</div>
+      <div class="ap-banner info" role="status">This request was already decided: <b>{{ st_names.get(notice.view.status, notice.view.status) }}</b>{% if notice.view.decided_by %} by {{ 'you' if notice.view.decided_by_me else notice.view.decided_by }}{% endif %}{% if notice.view.decided_at %} on {{ notice.view.decided_at }}{% endif %}.{% if tab != 'history' %} <a href="/approvals?tab=history&amp;order={{ notice.view.key }}">See it in History</a>{% endif %}</div>
     {% else %}
       <div class="ap-banner info" role="status">{{ notice.text }}</div>
     {% endif %}
   {% endif %}
 
-  <h3 class="ap-h">Waiting for you <span class="ap-count">{{ waiting|length }}</span></h3>
-  {% if waiting %}
-    {% for v in waiting %}{{ request_card(v, True) }}{% endfor %}
-  {% else %}
-    <div class="ap-empty">Nothing is waiting for you. When someone you approve for places an order, it shows up here and you get an email.</div>
-  {% endif %}
+  <nav class="ap-tabs" aria-label="Approvals">
+    <a href="/approvals" class="{{ 'on' if tab == 'waiting' }}"{% if tab == 'waiting' %} aria-current="page"{% endif %}>Waiting for you <span class="ap-count">{{ waiting|length }}</span></a>
+    <a href="/approvals?tab=history" class="{{ 'on' if tab == 'history' }}"{% if tab == 'history' %} aria-current="page"{% endif %}>History <span class="ap-count">{{ n_history }}</span></a>
+  </nav>
 
-  {% if decided %}
-  <h3 class="ap-h">You decided recently</h3>
-  <div class="ap-dec">
-    <div class="row h"><span>Requested by</span><span>Total</span><span>Decision</span><span>When</span></div>
-    {% for e in decided %}
-    <div class="row"><span>{{ e.orderer_name }}{% if e.reason %}<br><span class="ap-hint">&ldquo;{{ e.reason }}&rdquo;</span>{% endif %}</span><span>{{ e.total }}</span>
-      <span><span class="st {{ e.status }}">{{ st_names.get(e.status, e.status) }}</span></span><span class="ap-hint">{{ e.decided_at_h }}</span></div>
-    {% endfor %}
-  </div>
+  {% if tab == 'waiting' %}
+    {% if waiting %}
+      {% for v in waiting %}{{ request_card(v, True) }}{% endfor %}
+    {% else %}
+      <div class="ap-empty">Nothing is waiting for you. When someone you approve for places an order, you get an email and it shows up here.{% if n_history %} Past decisions are under <a href="/approvals?tab=history">History</a>.{% endif %}</div>
+    {% endif %}
+  {% else %}
+    {% if history %}
+    <div class="ap-hist">
+      <div class="ap-hist-h"><span>Requested by</span><span>What</span><span>Total</span><span>Decision</span><span>Decided by</span><span></span></div>
+      {% for v in history %}
+      <details class="ap-hrow" id="req-{{ v.key }}"{% if v.key == focus %} open{% endif %}>
+        <summary>
+          <span><span class="nm">{{ v.orderer }}</span><br><span class="sm">asked {{ v.requested }}</span></span>
+          <span class="what">{{ v.summary }}</span>
+          <span class="tot">{{ v.total }}</span>
+          <span><span class="st {{ v.status }}">{{ st_names.get(v.status, v.status) }}</span></span>
+          <span><span class="nm" style="font-weight:700">{{ 'You' if v.decided_by_me else (v.decided_by or '-') }}</span><br><span class="sm">{{ v.decided_at }}</span></span>
+          <span class="chev" aria-hidden="true">&rsaquo;</span>
+        </summary>
+        <div class="ap-hbody">
+          <div class="ap-decision"><b>{{ st_names.get(v.status, v.status) }}</b>{% if v.decided_by %} by {{ 'you' if v.decided_by_me else v.decided_by }}{% endif %}{% if v.decided_at %} on {{ v.decided_at }}{% endif %}.
+            {% if v.status in ('partial', 'failed') %}{% for st, oid, r in v.results %}<br>{{ st }} ({{ oid }}): <b>{{ 'placed' if r == 'placed' else 'NOT placed' }}</b>{% endfor %}{% endif %}
+            {% if v.reason %}<div class="ap-quote" style="margin:8px 0 0"><b>Reason given:</b> {{ v.reason }}</div>{% endif %}</div>
+          {{ request_card(v, False) }}
+        </div>
+      </details>
+      {% endfor %}
+      {% if history_cut %}<div class="ap-more">Showing the latest {{ history|length }}. Older decisions are kept in the order records.</div>{% endif %}
+    </div>
+    {% else %}
+      <div class="ap-empty">No decisions yet. Orders you approve or reject will be listed here.</div>
+    {% endif %}
   {% endif %}
 </div>
 {% endblock %}
@@ -189,6 +239,7 @@ function working(f, e){
   if (!focus) return;
   const el = document.getElementById('req-' + focus);
   if (!el) return;
+  if (el.tagName === 'DETAILS') el.open = true;
   el.scrollIntoView({block: 'start'});
   if (want === 'reject') { const t = el.querySelector('textarea'); if (t) t.focus({preventScroll: true}); }
 })();

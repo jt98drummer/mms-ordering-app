@@ -35,6 +35,16 @@ Jayce says so; all 8 suites pass, incl. the new `test_launch_safety.py`):
   `PENDING_DIR/approvals-index.json` (locked). Old `/approve/<oid>/<sig>` links only redirect to the page.
   Menu shows "Approvals" with a count for managers / backups / anyone with a request waiting.
   DEV: `/setuser/<email>` signs in as someone else (404 when sign-in is on).
+- **Approvals, round 2 (Jayce, same evening):** the email has ONE button, "Approve / reject order", opening
+  `/approvals?order=KEY`; the decision happens on the page. The page has two tabs: **Waiting for you** and
+  **History** (decided requests the person approves for / decided, newest first, 60 rows; each row opens
+  to the full request + who decided, when, and any reject reason). Requests decided before the page
+  existed are added to History once (`_aidx_backfill`, marker `approvals-index.backfilled`). The menu tab
+  shows for a manager by real OR previewed role, backups, and anyone who is someone's approver in the
+  index. **Test-mode exception (`_self_test`):** while NO vendor is live, a `ROLE_PREVIEW_EMAILS` user may
+  approve their own request (marked "Test mode: this is your own request") so one person can rehearse;
+  once any vendor is live, nobody can. Why: Jayce's 7:12 / 7:20 PM test requests went to his own manager,
+  so his Approvals page showed nothing.
 - **Business card form is filled from Microsoft 365** (`card_profile.py`, app-only Graph, cached 1 h):
   name, title, email, phone (ddd-ddd-dddd), and the territory guessed from State / Office / City /
   Department / Street (IA/NE/IL -> south; MN/WI/ND/SD -> north; technician title -> both; else the person
