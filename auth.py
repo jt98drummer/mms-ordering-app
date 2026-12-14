@@ -53,6 +53,17 @@ def _apply_preview(u):
         u["real_role"] = u.get("role")
         u["role"] = ov
         u["previewing"] = (ov != u["real_role"])
+    act = session.get("act_as")
+    if u["can_preview"] and isinstance(act, dict) and act.get("email"):
+        # Acting as another person to test the store in their name (app.actas):
+        # their name, email and Microsoft 365 manager, and ALWAYS the Employee rules.
+        # can_preview stays True because it came from the REAL email above.
+        nm = act.get("name") or act["email"]
+        u.update({"acted_by": u.get("email", ""), "acted_by_name": u.get("name", ""),
+                  "real_role": u.get("real_role") or u.get("role"),
+                  "name": nm, "email": act["email"], "initials": _initials(nm),
+                  "manager_email": act.get("manager_email") or "",
+                  "role": config.ROLE_EMPLOYEE, "acting_as": True, "previewing": False})
     return u
 
 

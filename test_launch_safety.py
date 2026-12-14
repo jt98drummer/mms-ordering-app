@@ -649,5 +649,67 @@ check("every response says noindex (pages, files, the health check)",
       ["noindex" in (c.get(p).headers.get("X-Robots-Tag") or "") for p in ("/", "/health", "/asset/header_logo.png", "/robots.txt")],
       [True] * 4)
 
+print("\n=== ACT AS ANOTHER PERSON: TEST IN THEIR NAME (ROLE-PREVIEW USERS ONLY) ===")
+# Jayce, 2026-12-14: pretend to be a colleague; the approval email says the colleague placed it.
+_saved = (set(config.ROLE_PREVIEW_EMAILS), card_profile.profile, app.graph.get_manager_email)
+config.ROLE_PREVIEW_EMAILS.add("previewer@mms.com")
+card_profile.profile = lambda e: ({"name": "Stand In", "email": "standin@mms.com", "title": "Coordinator",
+                                   "phone": "", "territory": "south", "territory_from": "", "missing": []}
+                                  if (e or "").lower() == "standin@mms.com" else None)
+app.graph.get_manager_email = lambda e: "standinboss@mms.com" if (e or "").lower() == "standin@mms.com" else ""
+TOK = app._decide_token("previewer@mms.com", "actas")
+
+
+def acting():
+    with c.session_transaction() as s:
+        return s.get("act_as")
+
+
+as_user("other@mms.com", config.ROLE_MANAGER, "Not Allowed")
+check("someone NOT on the preview list cannot act as anyone (404)",
+      c.post("/actas", data={"email": "standin@mms.com", "t": app._decide_token("other@mms.com", "actas")}).status_code, 404)
+as_user("previewer@mms.com", config.ROLE_MANAGER, "Real Person")
+c.post("/actas", data={"email": "standin@mms.com", "t": "forged", "next": "/"})
+check("a form without the right token changes nothing", acting(), None)
+r = c.post("/actas", data={"email": "nobody@mms.com", "t": TOK, "next": "/"})
+check("an email Microsoft 365 doesn't know is refused, with the reason", (r.status_code, b"not found" in r.data.lower() or b"was found" in r.data, acting()), (400, True, None))
+r = c.post("/actas", data={"email": "standin@mms.com", "t": TOK, "next": "/swag"})
+check("acting starts and returns to the page", (r.status_code, r.headers.get("Location", "").endswith("/swag")), (303, True))
+with c:
+    c.get("/health")
+    ME = app.auth.current_user()
+check("while acting: their name and email, the Employee rules, their own manager, and who really is at the keyboard",
+      (ME["name"], ME["email"], ME["role"], ME["manager_email"], ME["acted_by"], ME.get("acting_as")),
+      ("Stand In", "standin@mms.com", config.ROLE_EMPLOYEE, "standinboss@mms.com", "previewer@mms.com", True))
+check("while acting: their approval request goes to THEIR manager", app.approver_for(ME), "standinboss@mms.com")
+_o = app._mk_order("Swag & Apparel", "SWAG-T1", ME, "company", 1, [], {}, {"email": "x@mms.com"}, "Stand In", "pending")
+check("while acting: the order is in their name, and records who really placed it",
+      (_o["orderer"], _o["orderer_email"], _o["acted_by"]), ("Stand In", "standin@mms.com", "previewer@mms.com"))
+check("a normal order has no acted_by at all",
+      "acted_by" in app._mk_order("Swag & Apparel", "SWAG-T2", {"name": "A", "email": "a@mms.com", "role": "employee"},
+                                  "company", 1, [], {}, {"email": "a@mms.com"}, "A", "pending"), False)
+check("while acting: never their anniversary credit", app._anniv_for(ME), None)
+r = c.post("/api/checkout", json={"payment": "personal", "items": [pf_line], "ack_not_reimbursable": True,
+                                  "context": CTX, "ship": SHIP})
+check("while acting: their anniversary credit or a personal card is refused at checkout",
+      (r.status_code, "acting as someone else" in (r.get_json() or {}).get("error", "")), (400, True))
+r = c.post("/approvals/APRV-TEST-1/decide", data={"action": "approve", "t": app._decide_token("standin@mms.com", "APRV-TEST-1")})
+check("while acting: nothing can be approved or rejected",
+      (r.status_code, "msg=acting" in r.headers.get("Location", "")), (303, True))
+page = c.get("/").get_data(as_text=True)
+check("the top bar says who you're acting as, their approver, and has Stop",
+      ("Acting as" in page, "Stand In" in page, "standinboss@mms.com" in page, 'name="stop"' in page), (True, True, True, True))
+c.post("/actas", data={"stop": "1", "t": TOK, "next": "/"})
+with c:
+    c.get("/health")
+    ME = app.auth.current_user()
+check("Stop: back to yourself", (acting(), ME["email"], ME.get("acting_as")), (None, "previewer@mms.com", None))
+page = c.get("/").get_data(as_text=True)
+check("your profile menu offers 'Test as another person'", 'action="/actas"' in page and "Test as another person" in page, True)
+as_user("other@mms.com", config.ROLE_EMPLOYEE, "Not Allowed")
+check("nobody else sees that form", 'action="/actas"' in c.get("/").get_data(as_text=True), False)
+config.ROLE_PREVIEW_EMAILS.clear(); config.ROLE_PREVIEW_EMAILS.update(_saved[0])
+card_profile.profile, app.graph.get_manager_email = _saved[1], _saved[2]
+
 print("\n" + ("ALL LAUNCH-SAFETY CHECKS PASSED" if not FAILS else "%d FAILED: %s" % (len(FAILS), FAILS)))
 sys.exit(1 if FAILS else 0)

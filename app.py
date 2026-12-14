@@ -143,6 +143,8 @@ def inject_globals():
         "PRIVILEGED": list(config.PRIVILEGED_ROLES),
         "budget": budget.status(u),
         "approvals_nav": _approvals_nav(u),
+        "actas_t": _decide_token((session.get("user") or {}).get("email", ""), "actas")
+                   if (u and u.get("can_preview") and session.get("user")) else "",
         "caps": {"doc_max": config.DOC_MAX_QTY,
                  "card_emp": config.CARD_MAX_QTY_EMPLOYEE,
                  "card_fse": config.CARD_MAX_QTY_FSE},
@@ -268,6 +270,7 @@ def _mk_order(store, oid, u, payment, qty, lines, ctx, ship, ship_name, status, 
                  "anniversary": "Company card - work-anniversary gift (no approval)"}.get(payment, payment)
     return {
         "store": store, "oid": oid,
+        **({"acted_by": u.get("acted_by", "")} if u.get("acting_as") else {}),   # who really placed it
         "orderer": u.get("name", ""), "orderer_email": u.get("email", ""), "role": u.get("role", ""),
         "payment": payment, "payment_label": pay_label,
         "qty": qty, "lines": lines, "total": total,
@@ -1742,6 +1745,47 @@ def setrole(role):
     return redirect(request.args.get("next") or "/swag")
 
 
+@app.route("/actas", methods=["POST"])
+@auth.login_required
+def actas():
+    """Test the store in another person's name (Jayce, 2026-12-14: pretend to be a
+    colleague, and the approval email says the colleague placed it). Only for ROLE_PREVIEW_EMAILS.
+    While acting: their name, email, Microsoft 365 manager and card details, and
+    always the Employee rules, so every order goes to THEIR manager for approval. No
+    anniversary credit, no personal card, and nothing can be approved or rejected.
+    Each order records who really placed it (acted_by)."""
+    u = auth.current_user()
+    real = session.get("user") or {}
+    if not (u and u.get("can_preview") and real.get("email")):
+        abort(404)
+    nxt = auth.safe_next(request.form.get("next") or "/")
+    if not hmac.compare_digest(request.form.get("t", ""), _decide_token(real["email"], "actas")):
+        return redirect(nxt, code=303)
+    if request.form.get("stop"):
+        session.pop("act_as", None)
+        app.logger.warning("ACT-AS: %s stopped acting", real["email"])
+        return redirect(nxt, code=303)
+    email = (request.form.get("email") or "").strip().lower()
+    if "@" not in email or email == real["email"].strip().lower():
+        return _actas_error("Type the work email of the person to act as (not your own).", nxt)
+    prof = card_profile.profile(email)
+    if not prof or not prof.get("name"):
+        return _actas_error("Nobody with the email %s was found in Microsoft 365." % email, nxt)
+    mail = (prof.get("email") or email).strip().lower()
+    mgr = graph.get_manager_email(mail) or (graph.get_manager_email(email) if email != mail else "")
+    session.pop("role_override", None)
+    session["act_as"] = {"email": mail, "name": prof["name"], "manager_email": (mgr or "").strip()}
+    app.logger.warning("ACT-AS: %s is now acting as %s (manager %s)", real["email"], mail, mgr or "none")
+    return redirect(nxt, code=303)
+
+
+def _actas_error(msg, nxt):
+    import html as _h
+    return ("<p style='font:15px Segoe UI,Arial,sans-serif;margin:40px'>%s</p>"
+            "<p style='font:15px Segoe UI,Arial,sans-serif;margin:0 40px'><a href='%s'>Back</a></p>"
+            % (_h.escape(msg), _h.escape(nxt))), 400
+
+
 @app.route("/setuser/<email>")
 def setuser(email):
     """DEV mode only (no Microsoft sign-in): act as another person, e.g. to approve
@@ -2404,6 +2448,9 @@ def checkout_all():
         return jsonify(ok=False, error=err), 400
     if not swag_items:
         payment = "company"                     # cards and documents are always on the company card
+    if u.get("acting_as") and payment != "company":
+        return jsonify(ok=False, error="While you're acting as someone else, orders go on the company "
+                                       "card only (never their anniversary credit or a personal card)."), 400
     ctx, err = _order_context(body.get("context"), payment, bool(print_lines))
     if err:
         return jsonify(ok=False, error=err), 400
@@ -2640,7 +2687,7 @@ def _anniv_for(u):
     """The work-anniversary credit open for this user today, or None. Never
     raises: if the hire date can't be looked up, no credit is offered."""
     try:
-        if not u or not u.get("email"):
+        if not u or not u.get("email") or u.get("acting_as"):   # never someone else's gift
             return None
         if u.get("dev"):                       # DEV mode only: try it via /setanniv/<YYYY-MM-DD>
             hire = session.get("dev_hire") or config.DEV_HIRE_DATE
@@ -3017,6 +3064,8 @@ def approvals_decide(key):
     if not KEY_RE.fullmatch(key or ""):
         abort(404)
     back = "/approvals?order=" + key
+    if u.get("acting_as"):                     # acting as someone never decides anything
+        return redirect(back + "&msg=acting", code=303)
     if not hmac.compare_digest(request.form.get("t", ""), _decide_token(me, key)):
         return redirect(back + "&msg=expired", code=303)
     action = request.form.get("action")

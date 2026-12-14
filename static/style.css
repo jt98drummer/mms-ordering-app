@@ -63,6 +63,17 @@ h1,h2,h3,h4{letter-spacing:-.015em}
 .rp a{padding:3px 10px;border-radius:999px;color:#fff;font-weight:700;font-size:11px;transition:background .15s}
 .rp a:hover{background:rgba(255,255,255,.14)}
 .rp a.on{background:var(--gold);color:var(--navy)}
+.rp.acting{background:var(--gold);color:var(--navy);padding:2px 3px 2px 0}
+.rp.acting .lbl{opacity:.75;white-space:nowrap}
+.rp.acting .who{white-space:nowrap}
+.rp.acting .who{font-size:11.5px;font-weight:700;padding:0 8px 0 0}
+.rp.acting form{display:inline;margin:0}
+.rp.acting button{border:0;border-radius:999px;background:var(--navy);color:#fff;font-weight:700;font-size:11px;padding:3px 11px;cursor:pointer}
+.pcard .actas{margin-top:10px;border-top:1px solid #e3e7eb;padding-top:10px;display:flex;flex-direction:column;gap:6px;text-align:left}
+.pcard .actas label{font-size:10.5px;font-weight:700;color:#5f6b76;text-transform:uppercase;letter-spacing:.06em}
+.pcard .actas input{padding:7px 9px;border:1px solid #cfd6dd;border-radius:6px;font:inherit;font-size:13px}
+.pcard .actas button{padding:7px 10px;border:0;border-radius:6px;background:var(--navy);color:#fff;font-weight:700;cursor:pointer}
+.pcard .actas-note{font-size:11px;color:#5f6b76;line-height:1.35}
 .rp a.reset{color:#ffd0d6}
 
 /* ---------- header ---------- */

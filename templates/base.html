@@ -16,7 +16,13 @@
       <span class="envpill mode-{{ mode }}" title="{% if mode=='dry' %}Test mode. Nothing is sent to the printer.{% else %}Draft mode. Orders are created at the printer but not charged until someone confirms them.{% endif %}">{{ 'Test mode' if mode=='dry' else 'Draft mode' }}</span>
     {% endif %}
     {% if user and user.dev %}<span class="envpill mode-dev" title="Microsoft 365 sign-in is not configured on this server">Dev sign-in</span>{% endif %}
-    {% if user and user.can_preview %}
+    {% if user and user.acting_as %}
+    <span class="rp acting" aria-label="Acting as another person (only you see this)">
+      <span class="lbl">Acting as</span><b class="who">{{ user.name }}</b>
+      <span class="lbl">approver</span><span class="who">{{ user.manager_email or 'none set in Microsoft 365' }}</span>
+      <form method="post" action="/actas"><input type="hidden" name="t" value="{{ actas_t }}"><input type="hidden" name="next" value="{{ p }}"><button name="stop" value="1">Stop</button></form>
+    </span>
+    {% elif user and user.can_preview %}
     <span class="rp" aria-label="Role preview (only you see this)">
       <span class="lbl">View as</span>
       {% for r,lbl in [('fse','FSE'),('employee','Employee'),('manager','Manager')] %}
@@ -58,6 +64,15 @@
           <a href="/setrole/employee?next={{ p }}">Employee</a>
         </div>
         <div class="pdev">Act as: <a href="/setuser/manager.test@mmsinconline.com?next={{ p }}">a manager</a> &middot; <a href="/setuser/reset?next={{ p }}">demo user</a></div>{% endif %}
+        {% if user.can_preview and not user.dev and not user.acting_as %}
+        <form class="actas" method="post" action="/actas">
+          <label for="actas-email">Test as another person</label>
+          <input id="actas-email" type="email" name="email" placeholder="name@mmsinconline.com" required>
+          <input type="hidden" name="t" value="{{ actas_t }}"><input type="hidden" name="next" value="{{ p }}">
+          <button>Act as</button>
+          <span class="actas-note">Orders go in their name, to their manager. Only you see this.</span>
+        </form>
+        {% endif %}
         <a class="plogout" href="/logout">Sign out</a>
       </div>
     </div>

@@ -186,6 +186,7 @@
       <div style="margin-top:6px"><a href="/approvals?tab=history&amp;order={{ done.key }}">See it in History</a></div>
     </div>
   {% endif %}
+  {% if user and user.acting_as %}<div class="ap-banner warn" role="alert"><b>You're acting as {{ user.name }},</b> so nothing can be approved or rejected here. Press <b>Stop</b> in the top bar to decide as yourself.</div>{% endif %}
   {% if expired %}<div class="ap-banner warn" role="alert"><b>That form had expired,</b> so nothing happened. Please press the button again below.</div>{% endif %}
   {% if busy %}<div class="ap-banner info" role="status">This request is already being processed (a second click, or another approver). Nothing more happened.</div>{% endif %}
   {% if paused %}<div class="ap-banner warn" role="alert"><b>Nothing was placed.</b> {{ paused }}</div>{% endif %}

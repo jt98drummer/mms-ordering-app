@@ -87,10 +87,19 @@ Built for Jayce's two asks of 2026-12-14 (all 8 suites pass in BOTH logo edition
 - Jayce will NOT confirm Printful drafts by hand ("that's against the entire point"): after a manager
   approves, the store must send the order straight into production. That is what `_submitted()` does.
   Steph's draft 195793723 stays unconfirmed (uncharged); Jayce reorders the can cooler after the deploy.
-- **`APPROVER_OVERRIDES`** (new, test only): "orderer=approver" pairs in Render send one person's
-  requests to a stand-in instead of their Microsoft 365 manager (`approver_for`). /health shows
-  `approver_overrides: N`. Used for Jayce's own test order with a colleague standing in as his manager
-  (he previews as Employee). Delete it from Render after the test.
+- **Act as another person (`/actas`, built 2026-12-14 for Jayce's re-test):** Jayce wants to place a
+  test order AS a colleague, so the approval email says the colleague placed it.
+  A `ROLE_PREVIEW_EMAILS` user types a work email in the profile menu ("Test as another person"); the
+  store looks the person up in Microsoft 365 (`card_profile.profile` + `graph.get_manager_email`) and,
+  until **Stop** in the gold top-bar banner, `auth._apply_preview` makes them that person: their name,
+  email, card details, THEIR manager as approver, and always the Employee rules. While acting: company
+  card only (no anniversary credit, no personal card), nothing can be approved or rejected, and every
+  order records `acted_by` (the real person). Form token = `_decide_token(real_email, "actas")`.
+  The person acted as gets the emails an orderer gets (receipt CC, not-approved email).
+  15 checks in test_launch_safety.py.
+- **`APPROVER_OVERRIDES`** (test only, superseded by act-as; leave it UNSET): "orderer=approver" pairs
+  send one person's requests to a stand-in instead of their Microsoft 365 manager (`approver_for`).
+  /health shows `approver_overrides: N`.
 
 ### STATE 2026-12-14 ~21:30 UTC: THE SITE IS LIVE (all three vendors `live`, email test mode off)
 - Build `9c02956` is deployed. `/health`: gelato / printful / printify all `live` with keys. Any order
