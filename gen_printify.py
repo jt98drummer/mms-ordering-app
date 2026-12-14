@@ -5,6 +5,13 @@ Build the Printify apparel line (Jayce's launch picks, 2026-12-01).
   python gen_printify.py retire            unpublish the Printful apparel these picks replace
   python gen_printify.py descriptions      use each vendor's own product description (Printify / Printful)
   python gen_printify.py cleanup [--yes]   delete MMS TEMPLATE / PROBE products the catalog doesn't use
+  python gen_printify.py edition [key ...] build the products for ANOTHER logo edition (LOGO_EDITION=75th):
+                                           same garments, colours and sizes as the standard products, with
+                                           that edition's logo. The standard products are left alone.
+  python gen_printify.py leadtimes         freeze what the delivery estimate needs per item (printify.lead):
+                                           Printify's average business days to make it, the days it allows
+                                           itself to ship, and standard transit days in the US. Re-run when
+                                           Printify's times change (the store also reads the average live).
 
 For each pick:
   1. PROBE  - a throwaway product with every colour, to read Printify's real colour hexes
@@ -117,13 +124,21 @@ def upload(logo_key):
     return _uploads[logo_key]
 
 
-def logo_for(decoration, colour, hexes):
+def logo_for(decoration, colour, hexes, edition="standard"):
     """The ONE logo this colour gets, or None when no MMS logo reads on it.
     `hexes` is every shade Printify lists for the colour: a two-tone colour
     ("Red/Light Stone") lists its trim FIRST and its body LAST, so a logo must
     read against all of them, never just the first."""
     def reads(key):
-        return min(branding.logo_contrast(colour, key, h) for h in hexes) >= branding.MIN_CONTRAST
+        return min(branding.logo_contrast(colour, key, h) for h in hexes) >= branding.min_contrast(key)
+    if edition == "75th":
+        # The anniversary logo is ONE design for stitching and printing alike (its
+        # "75 YEARS" line is far larger than the old tagline). Red + black where both
+        # read (light garments), all white on dark ones, all red as the last resort.
+        for key in ("mms75_red_black", "mms75_white", "mms75_red"):
+            if reads(key):
+                return key
+        return None
     if decoration == EMB:                                    # script-only mark: red thread, else white
         return "icon_red" if reads("icon_red") else ("icon_white" if reads("icon_white") else None)
     for key in ("red_black", "red_white", "white"):          # brand red first, all-white last
@@ -273,6 +288,113 @@ def build(pick):
     return entry, dropped
 
 
+def load_items():
+    return json.load(open(CATALOG, encoding="utf-8"))
+
+
+def save_items(items):
+    """Write the catalog the way it is stored (line endings, ending)."""
+    old = open(CATALOG, "rb").read()
+    text = json.dumps(items, indent=2, ensure_ascii=False)
+    if old.endswith(b"\n"):
+        text += "\n"
+    if b"\r\n" in old:
+        text = text.replace("\n", "\r\n")
+    with open(CATALOG, "wb") as f:
+        f.write(text.encode("utf-8"))
+
+
+def build_edition(item, ed):
+    """Another logo edition of a store item that already exists: the SAME garment,
+    colours, sizes and print position, with that edition's logo per colour. Returns
+    (what differs from the standard item, colours no logo of this edition reads on).
+    The standard Printify product is not touched."""
+    py = item["printify"]
+    bp, pp, pos, scale = py["blueprint_id"], py["print_provider_id"], py["position"], py.get("scale", 1)
+    dec = item.get("decoration")
+    # every shade of each colour, from the standard product Printify already holds
+    st, std = printify.get_product(py["product_id"])
+    std = must(st, std, "standard product of %s" % item["id"])
+    hexes = colour_hexes(std)
+    # what Printify lists for this garment today (sold-out sizes can't be enabled)
+    st, cat_v = printify.blueprint_variants(bp, pp)
+    cat_v = must(st, cat_v, "variants %s" % bp)
+    listed = {v["id"] for v in (cat_v.get("variants", cat_v) if isinstance(cat_v, dict) else cat_v)}
+    logos, dropped = {}, []
+    for colour in item["colors"]:
+        lk = logo_for(dec, colour, hexes.get(colour) or [branding.item_hex(item, colour)], ed)
+        (logos.__setitem__(colour, lk) if lk else dropped.append(colour))
+    if not logos:
+        raise RuntimeError("%s: no colour takes a %s logo" % (item["id"], ed))
+    groups, keep, gone = {}, [], []
+    for name, vid in py["variants"].items():
+        colour = name.split("|")[0]
+        if colour not in logos:
+            continue
+        if vid not in listed:
+            gone.append(name)
+            continue
+        groups.setdefault(logos[colour], []).append(vid)
+        keep.append(vid)
+    title = "%s (%s logo)" % (item["name"], ed)
+    st, prod = printify.create_product(product_body(title, item.get("desc") or item["name"], bp, pp, keep, groups, pos, scale))
+    prod = must(st, prod, "product %s (%s)" % (item["id"], ed))
+    # Printify's own mockup per colour = the storefront preview for this edition
+    camera = next((p[8] for p in PICKS if p[0] == item["id"]), "front")
+    colours = [c for c in item["colors"] if c in logos and any(n.startswith(c + "|") and v in keep
+                                                                 for n, v in py["variants"].items())]
+    os.makedirs(VAR_DIR, exist_ok=True)
+    images = prod.get("images", [])
+    for colour in colours:
+        cids = {vid for n, vid in py["variants"].items() if n.startswith(colour + "|") and vid in keep}
+        mine = [im for im in images if cids & set(im.get("variant_ids", []))]
+        pick_im = (next((im for im in mine if im["src"].endswith("camera_label=" + camera)), None)
+                   or next((im for im in mine if im["src"].endswith("camera_label=front")), None)
+                   or (mine[0] if mine else None))
+        if not pick_im:
+            printify.delete_product(prod["id"])
+            raise RuntimeError("%s: no %s mockup for %s" % (item["id"], ed, colour))
+        im = Image.open(BytesIO(requests.get(pick_im["src"], timeout=90).content)).convert("RGB")
+        im.thumbnail((900, 900))
+        im.save(os.path.join(VAR_DIR, "%s__%s__%s.jpg" % (item["id"], slug(colour), logos[colour])), quality=86)
+        time.sleep(0.1)
+    # The variants THIS product has switched on: an order names a product + variant,
+    # so a size that was sold out when this edition was built must not be offered in it.
+    over = {"fixed_logo": {c: logos[c] for c in colours},
+            "printify": {"product_id": prod["id"],
+                         "variants": {n: v for n, v in py["variants"].items() if v in keep}}}
+    if colours != item["colors"]:
+        over["colors"] = colours                   # a colour this edition's logo can't be read on
+    return over, dropped, gone
+
+
+def lead_times(bp, pp):
+    """What Printify's catalog says about time, for one product at one maker:
+    {"production_days": 3.6, "ship_within_days": 10, "transit_days": {"standard": [2, 5]}}.
+    production = its average BUSINESS days to make it; ship_within = the days it
+    allows itself before shipping; transit = business days in the post to a US address."""
+    out = {}
+    prod = printify.production_days(bp, pp)
+    if prod:
+        out["production_days"] = prod
+    st, v1 = printify.blueprint_shipping(bp, pp)
+    ht = (v1 or {}).get("handling_time") or {} if st == 200 and isinstance(v1, dict) else {}
+    if ht.get("unit") == "day" and ht.get("value"):
+        out["ship_within_days"] = int(ht["value"])
+    url = "https://api.printify.com/v2/catalog/blueprints/%s/print_providers/%s/shipping/standard.json" % (bp, pp)
+    r = requests.get(url, headers=printify._headers(), timeout=40)
+    lo, hi = set(), set()
+    if r.status_code == 200:
+        for row in r.json().get("data") or []:
+            a = row.get("attributes") or {}
+            if (a.get("country") or {}).get("code") == "US" and a.get("handlingTime"):
+                lo.add(a["handlingTime"].get("from")); hi.add(a["handlingTime"].get("to"))
+    lo.discard(None); hi.discard(None)
+    if lo and hi:
+        out["transit_days"] = {"standard": [min(lo), max(hi)]}
+    return out
+
+
 def save_entry(entry):
     items = json.load(open(CATALOG, encoding="utf-8"))
     for i, it in enumerate(items):
@@ -357,6 +479,40 @@ def main(argv):
             print("%-7s %-38s $%6.2f  %2d colours  %s%s" % (
                 entry["id"], entry["name"], entry["price"], len(entry["colors"]), entry["printify"]["product_id"],
                 ("   dropped (logo won't read): " + ", ".join(dropped)) if dropped else ""))
+    elif cmd == "edition":
+        ed = branding.EDITION
+        if ed == "standard":
+            sys.exit("Set LOGO_EDITION to the edition to build (e.g. LOGO_EDITION=75th).")
+        only = set(argv[1:])
+        items = load_items()
+        for it in items:
+            if it.get("fulfillment") != "printify" or not it.get("published") or (only and it["id"] not in only):
+                continue
+            old = ((it.get("editions") or {}).get(ed) or {}).get("printify", {}).get("product_id")
+            over, dropped, gone = build_edition(it, ed)
+            it.setdefault("editions", {})[ed] = over
+            save_items(items)                       # after each one: a later failure loses nothing
+            if old and old != over["printify"]["product_id"]:
+                printify.delete_product(old)        # replace this edition's previous build only
+            print("%-7s %-40s %2d colours  %s%s%s" % (
+                it["id"], it["name"][:40], len(over["fixed_logo"]), over["printify"]["product_id"],
+                ("   NOT in this edition (no logo reads): " + ", ".join(dropped)) if dropped else "",
+                ("   sold out at Printify: " + ", ".join(gone)) if gone else ""))
+    elif cmd == "leadtimes":
+        items = load_items()
+        for it in items:
+            py = it.get("printify") or {}
+            if it.get("fulfillment") != "printify" or not py.get("blueprint_id"):
+                continue
+            lead = lead_times(py["blueprint_id"], py["print_provider_id"])
+            if not {"production_days", "transit_days"} <= set(lead):
+                print("%-7s could NOT read its times from Printify (%s): left as it was" % (it["id"], lead))
+                continue
+            py["lead"] = lead
+            print("%-7s makes in ~%s business days, ships within %s days, %s-%s business days in transit"
+                  % (it["id"], lead["production_days"], lead.get("ship_within_days", "?"), *lead["transit_days"]["standard"]))
+            time.sleep(0.3)
+        save_items(items)
     elif cmd == "descriptions":
         descriptions()
     elif cmd == "retire":
@@ -368,7 +524,11 @@ def main(argv):
         with open(CATALOG, "w", encoding="utf-8") as f:
             json.dump(items, f, indent=2, ensure_ascii=False)
     elif cmd == "cleanup":
-        used = {(it.get("printify") or {}).get("product_id") for it in json.load(open(CATALOG, encoding="utf-8"))}
+        used = set()
+        for it in json.load(open(CATALOG, encoding="utf-8")):
+            used.add((it.get("printify") or {}).get("product_id"))
+            for over in (it.get("editions") or {}).values():      # every edition's product is in use
+                used.add((over.get("printify") or {}).get("product_id"))
         page, doomed = 1, []
         while True:
             st, d = printify.list_products(page)

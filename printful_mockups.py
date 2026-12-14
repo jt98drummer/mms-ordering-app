@@ -93,7 +93,7 @@ def thread_option_for(product_id, placement):
     return thread_ids[0]
 
 
-def print_spec(product_id, variant_id, prefer_chest=False, style=None, fill=None):
+def print_spec(product_id, variant_id, prefer_chest=False, style=None, fill=None, aspect=None):
     """THE single source of truth for how the MMS logo is placed on a product.
 
     Returns (placement, position) — used both to render the storefront mockup
@@ -107,7 +107,7 @@ def print_spec(product_id, variant_id, prefer_chest=False, style=None, fill=None
     aw, ah = area_for(product_id, variant_id, placement)
     # `style` lets the catalog override how the logo sits on non-garment goods
     # ("default" alone can't tell a mug wrap from a flat mouse pad).
-    return placement, make_position(aw, ah, style or placement_style(placement), fill=fill)
+    return placement, make_position(aw, ah, style or placement_style(placement), fill=fill, aspect=aspect)
 
 
 def placement_style(placement):
@@ -140,7 +140,7 @@ VPOS = {"chest_left": None, "center": None, "front": 0.24, "wrap": None,
         "flat": None, "cover": None}
 
 
-def make_position(aw, ah, style, fill=None):
+def make_position(aw, ah, style, fill=None, aspect=None):
     """Build a file `position` box sized to the logo's real aspect ratio.
 
     Printful fits the artwork inside this box preserving aspect, so the box is
@@ -149,6 +149,10 @@ def make_position(aw, ah, style, fill=None):
     """
     if not (aw and ah):
         return None
+    # `aspect` = width / height of the print file being placed. The 75th-anniversary
+    # files are a different shape from the standard ones (branding.ASPECTS), and a
+    # box of the wrong shape makes Printful shrink the artwork inside it.
+    LOGO_ASPECT = aspect or globals()["LOGO_ASPECT"]
     # per-item override wins (catalog `printful.print_fill`) — print areas vary
     # enormously between products, so one fraction per style isn't enough.
     f = fill if fill else FILL.get(style, 0.64)

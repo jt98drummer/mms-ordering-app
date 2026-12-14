@@ -20,8 +20,17 @@ Writes:
     assets/cards/back_<kind>.png    each back at 600 dpi, bleed included (what gets printed)
     assets/backs/<kind>.png         the finished back (no bleed) shown on the card page
 
+    assets/cards/front_blank_75th.png   the same front with the 75th-anniversary logo where
+                                    the MMS logo is (2027 only; see LOGO EDITIONS below)
+
 For a new design: replace the PDFs, run this, compare the numbers it prints with
 card_render.FIELDS / QR_BOX, then run test_cards.py.
+
+LOGO EDITIONS (Jayce 2026-12-14): for 2027 the cards carry the "MMS 75 YEARS" logo; in
+2028 they go back. Nothing else on the card changes: the standard logo's exact area is
+cleared to the card's white and the designer's anniversary logo (assets/print/
+mms75_red_black.png, only scaled) is placed at the same top-left corner, 90% as wide, so
+its taller "75 YEARS" line keeps clear of the name below. The backs carry no logo.
 """
 import os
 import pymupdf, qrcode
@@ -104,6 +113,49 @@ def blank_front():
     print("wrote assets/cards/front_blank.png", after.size)
 
 
+EDITION_LOGOS = {"75th": "mms75_red_black.png"}
+EDITION_LOGO_SCALE = 0.90                 # of the standard logo's width (see the docstring)
+
+
+def logo_box():
+    """The MMS logo on marketing's front, in points: its red script and the black
+    company line under it (every vector shape above the name that isn't the QR)."""
+    page = pymupdf.open(os.path.join(SRC, "front.pdf"))[0]
+    rects = [d["rect"] for d in page.get_drawings()
+             if len(d["items"]) > 20 and d["rect"].x1 < 150 and d["rect"].y1 < 60]
+    assert len(rects) >= 4, "couldn't find the logo on front.pdf"
+    return (min(r.x0 for r in rects), min(r.y0 for r in rects), max(r.x1 for r in rects), max(r.y1 for r in rects))
+
+
+def front_edition(edition):
+    """front_blank_<edition>.png: the front with that edition's logo in the logo's place."""
+    k = card_render.DPI / 72
+    x0, y0, x1, y1 = logo_box()
+    img = Image.open(os.path.join(OUT, "front_blank.png")).convert("RGB")
+    pad = 1.5                                                  # points of clear white around the old logo
+    clear = (int((x0 - pad) * k), int((y0 - pad) * k), int((x1 + pad) * k) + 1, int((y1 + pad) * k) + 1)
+    # the frame just outside the logo must be plain white, so clearing the box removes the logo and nothing else
+    frame = Image.new("L", img.size, 0)
+    ImageDraw.Draw(frame).rectangle([clear[0] - 6, clear[1] - 6, clear[2] + 5, clear[3] + 5], fill=255)
+    ImageDraw.Draw(frame).rectangle([clear[0], clear[1], clear[2] - 1, clear[3] - 1], fill=0)
+    ring = ImageChops.multiply(ImageChops.invert(img.convert("L")), frame)
+    assert ring.getbbox() is None, "the old logo's surroundings are not plain white"
+    ImageDraw.Draw(img).rectangle([clear[0], clear[1], clear[2] - 1, clear[3] - 1], fill=(255, 255, 255))
+    logo = Image.open(os.path.join(HERE, "assets", "print", EDITION_LOGOS[edition])).convert("RGBA")
+    logo = logo.crop(logo.getbbox())                           # the artwork without its transparent margin
+    w = round((x1 - x0) * EDITION_LOGO_SCALE * k)
+    h = round(w * logo.height / logo.width)
+    logo = logo.resize((w, h), Image.LANCZOS)                  # scaled only: same shape, same colours
+    at = (round(x0 * k), round(y0 * k))
+    name_top = (card_render.FIELDS["name"][1] - card_render.FIELDS["name"][2] * 0.72) * k
+    assert at[1] + h < name_top - 6 * k, "the %s logo would crowd the name" % edition
+    assert at[0] + w < card_render.TEXT_MAX_X * k, "the %s logo would run into the QR" % edition
+    img.paste(logo, at, logo)
+    img.save(os.path.join(OUT, "front_blank_%s.png" % edition), optimize=True)
+    print("wrote assets/cards/front_blank_%s.png: logo %.1f x %.1f pt at (%.1f, %.1f); the standard logo was %.1f x %.1f pt"
+          % (edition, w / k, h / k, x0, y0, x1 - x0, y1 - y0))
+
+
 def _qr_paths(page):
     """The line-card QR codes on a back: the navy vector paths with hundreds of
     segments (everything else on the back is a handful of shapes and text), left to right."""
@@ -161,4 +213,6 @@ def backs():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     blank_front()
+    for _ed in EDITION_LOGOS:
+        front_edition(_ed)
     backs()

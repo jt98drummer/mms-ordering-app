@@ -2,7 +2,78 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — 2026-12-10 (evening): fixes from the first draft rehearsal
+## 👉 START HERE — 2026-12-14: delivery dates + shipping speeds, 75th-anniversary logo edition
+
+Built for Jayce's two asks of 2026-12-14 (all 8 suites pass in BOTH logo editions; run them with
+`LOGO_EDITION=standard` and again with no override).
+
+### Shipping: what the cart shows is the vendors' own, and people can pay for a faster speed
+- A cart ships as up to THREE packages (Gelato = cards + documents; Printful; Printify). The cart, the
+  "Sent for approval" / "Placed" message, the Approvals page and every email show each package with its
+  speed, price and arrival (`app._swag_quote` -> `packages`, `_delivery_rows`, `_delivery_block`).
+- **Printful:** `printful.shipping_rates()` (POST /shipping/rates) gives Standard and, when the address has
+  a PHONE NUMBER and every item qualifies, **Express** (`PRINTFUL_FAST`), each with Printful's own delivery
+  dates (they include production). The pick is priced by `estimate_costs(..., shipping=...)` and sent as
+  `shipping` on the order. The carbon-offset twin and any dearer-but-no-sooner choice are hidden.
+- **Printify:** `printify.shipping_rates()` gives Standard and **Priority** prices. Printify quotes NO
+  delivery date before an order exists (checked: order + catalog APIs), so the store shows a labelled
+  ESTIMATE: Printify's live average production days for that blueprint/provider (`production_days`,
+  cached 6 h, catalog `printify.lead` as fallback, refreshed by `gen_printify.py leadtimes`) + transit
+  business days (standard from Printify's catalog, 2-5; Priority 2-3 from its help center), counted with
+  `_add_workdays` (weekends + US holidays skipped). The basis is printed under the option.
+  ⚠️ Priority is priced by Printify's order-shipping endpoint for all 15 items, but its v2 catalog lists no
+  priority rows: prove `shipping_method: 2` is accepted with a DRAFT order before relying on it.
+- The pick travels as `ship_methods` ({"printful": "PRINTFUL_FAST", "printify": "priority"}) in
+  `/api/quote/swag` and `/api/checkout`, is stored on the order, and survives approval. The checkout
+  re-quotes strictly: a speed no longer offered -> 409 (`SHIP_GONE`), never swapped. A default speed sends
+  NO shipping field, so default orders are byte-identical to the rehearsed ones.
+- Pending requests say "Arrives X if approved today"; an order approved on a later day gets fresh dates
+  (`_refresh_arrivals`), or the old ones marked as old. Anniversary gifts and own-card orders ship
+  Standard only (my call: MMS pays gift shipping; Jayce can change it).
+
+### Logo editions: the 75th-anniversary logo for 2027, the standard logo again in 2028
+- `config.LOGO_EDITION` = `auto` (default) | `75th` | `standard`; `auto` = 75th through
+  `LOGO_EDITION_UNTIL` (2027-12-31), standard from 2028-01-01, decided when the app starts. **It is ON
+  NOW** (Dec 2026). To hold it back, set `LOGO_EDITION=standard` in Render.
+- The catalog item itself is the STANDARD edition; `item["editions"]["75th"]` holds what differs and
+  `branding.for_edition()` merges it at load. An item with no edition data (or no preview picture) is NOT
+  sold in that edition. Logos: `mms75_red_black` (light), `mms75_white` (dark), `mms75_red` (needs 3.0
+  contrast). ⚠️ The designer supplied no red+white file, so dark garments get all-white; never derive one.
+- **Printful:** `editions.75th.printful.print_position` per item (the 75th file is 3000x1122, a different
+  shape, so every print box was re-frozen with `gen_products.py printspec`); previews
+  `assets/products/variants/<id>__<colour>__mms75_*.png`. Checked live 2026-12-14: Printful accepts all
+  94 combinations (estimates only). After any change run `tools/check_printful_combos.py` against the
+  DEPLOYED site (Printful downloads the logo from `PUBLIC_BASE_URL/asset/print/...`; a file that isn't
+  deployed is a hard 400 at quote time).
+- **Printify:** each item has a SECOND product "<name> (75th logo)" (`gen_printify.py edition`); the
+  standard products are kept for 2028 (`cleanup` treats both as in use). Stitched items now carry the
+  whole 75th logo, not the script-only mark (legibility of "75 YEARS" in thread is unproven until a real
+  garment arrives). s608 loses "Navy/Light Stone" and "Black/Light Stone" in this edition (no 75th logo
+  reads on both body and trim). `tools/check_printify_products.py` checks BOTH editions (0 problems of 30
+  on 2026-12-14, after removing 4 sold-out combos from the standard products).
+- **Business cards:** `assets/cards/front_blank_75th.png` (`gen_card_art.py`: the old logo box cleared,
+  the designer's file pasted at 90% width, same corner). Documents keep the standard logo.
+- **Site art:** header `assets/header_logo_75th.png` (`app.edition_asset`), email logo
+  (`mail_design.LOGO_FILE`), tiles in `assets/tiles/75th/` (`app.tile_url`; rebuild with
+  `gen_swag_tile.py`, `gen_category_tiles.py`, `gen_tiles.py cards`).
+- A cart line saved with the other edition's logo is refused at quote/checkout ("logo choices ... have
+  changed ... add it again"), never silently re-logoed. `branding.item_valid_logo` now returns a Printify
+  item's baked-in logo whatever was asked.
+
+### Also in this build
+- Internal store, not a public shop: every response carries `X-Robots-Tag: noindex` and `/robots.txt`
+  disallows everything. ⏸️ Custom domain / Azure: parked by Jayce ("ignore the domains for now"). He does
+  NOT want an mmsinconline.com subdomain; he wants a separate, clearly-internal MMS domain.
+
+### Going live for Steph's real test order (Jayce, in this order)
+1. Render -> Manual Deploy. Then `/health` shows all three vendors `draft` with keys.
+2. Printify billing state MN -> IA. Entra: Steph's manager set on her profile, her role Employee/unset.
+3. Render: delete `MAIL_REDIRECT_TO`; set `GELATO_MODE`, `PRINTFUL_MODE`, `PRINTIFY_MODE` = `live`.
+   `/health` must read every vendor `live` + key true and `email_test_mode` false.
+4. Steph orders on Standard shipping (Express / Priority are unproven on a real order).
+5. Don't confirm the Printful drafts (PF194438067, 195748581). Rotate `ADMIN_TOKEN`.
+
+## Earlier — 2026-12-10 (evening): fixes from the first draft rehearsal
 
 Jayce ran the rehearsal in draft on the live site. What it found, and what was built (NOT pushed until
 Jayce says so; all 8 suites pass, incl. the new `test_launch_safety.py`):

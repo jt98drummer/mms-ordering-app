@@ -133,10 +133,13 @@ def recover(external_id):
     return None
 
 
-def shipping_quote(line_items, ship):
-    """Printify's own shipping price for these items to this address, in dollars
-    (standard shipping, which is what we order). No order is created. Returns
-    (dollars, None) or (None, reason)."""
+def shipping_rates(line_items, ship):
+    """Printify's own shipping prices for these items to this address, in dollars,
+    per speed it offers: ({"standard": 5.79, "priority": 14.39}, None), or
+    (None, reason). No order is created. A speed it doesn't offer is left out.
+    Its reply (cents) has `standard`, `priority` and `express`; `express` there is
+    the OLD name of priority (always the same figure), not Printify Express, which
+    it only sells on a few tees and reports as `printify_express`."""
     if not config.PRINTIFY_API_KEY:
         return None, "PRINTIFY_API_KEY is not set"
     sid = shop_id()
@@ -146,7 +149,54 @@ def shipping_quote(line_items, ship):
                    {"line_items": line_items, "address_to": address(ship)})
     if st != 200 or not isinstance(res, dict) or res.get("standard") is None:
         return None, "Printify could not price shipping (HTTP %s): %s" % (st, str(res)[:200])
-    return round(res["standard"] / 100.0, 2), None
+    out = {}
+    for k in ("standard", "priority"):
+        try:
+            if res.get(k) is not None:
+                out[k] = round(int(res[k]) / 100.0, 2)
+        except (TypeError, ValueError):
+            pass
+    if "standard" not in out:
+        return None, "Printify's shipping price could not be read: %s" % str(res)[:200]
+    return out, None
+
+
+def shipping_quote(line_items, ship):
+    """Standard shipping only: (dollars, None) or (None, reason)."""
+    rates, why = shipping_rates(line_items, ship)
+    return (rates["standard"], None) if rates else (None, why)
+
+
+# How long Printify's maker takes, for the delivery ESTIMATE the store shows (Printify
+# quotes no delivery date before an order exists). Its catalog gives an average
+# production time per product + maker; that moves with the season, so it is read live
+# and kept for a few hours. Anything else the estimate needs is frozen in the catalog
+# by `gen_printify.py leadtimes`.
+_prod_cache = {}
+PROD_TTL = 6 * 3600
+
+
+def production_days(bp, pp, fallback=None):
+    """Printify's average BUSINESS days to make this product at this maker, or
+    `fallback` when it can't be read."""
+    hit = _prod_cache.get((bp, pp))
+    if hit and time.time() - hit[0] < PROD_TTL:
+        return hit[1]
+    val = None
+    if config.PRINTIFY_API_KEY:
+        st, res = _req("GET", "/catalog/blueprints/%s/print_providers.json" % bp, timeout=20)
+        if st == 200 and isinstance(res, list):
+            mine = next((p for p in res if p.get("id") == pp), None) or {}
+            t = mine.get("production_time") or {}
+            try:
+                if t.get("unit") == "business_days" and float(t.get("average")) > 0:
+                    val = float(t["average"])
+            except (TypeError, ValueError):
+                val = None
+    if val is not None:
+        _prod_cache[(bp, pp)] = (time.time(), val)
+        return val
+    return fallback
 
 
 def charged(order):

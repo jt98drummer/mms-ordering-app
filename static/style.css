@@ -686,3 +686,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy);bo
 .g-color .fopt{background:#fff;border-color:var(--line-2);color:var(--ink-2)}
 .g-color .fopt:hover{border-color:var(--navy)}
 .g-color .fopt .fn{background:var(--navy-50)}
+/* cart: one block per package (each vendor ships its own) */
+.shipopts .so-what{font-size:12px;color:var(--muted);margin:0 0 2px;line-height:1.4}
+.shipopt.one{cursor:default}
+.shipopt.one:hover{border-color:var(--navy)}
+.pkgnote{background:var(--navy-50);border:1px solid var(--line-2);border-radius:var(--r);padding:10px 12px;font-size:13px;color:var(--navy);margin:0 0 12px;line-height:1.45}

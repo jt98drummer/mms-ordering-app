@@ -24,6 +24,11 @@ os.environ.setdefault("GELATO_MODE", "dry")
 os.environ.setdefault("PRINTFUL_MODE", "dry")
 
 import app, branding, budget, config, gelato, printful, printify     # noqa: E402
+# Offline: a test never asks a vendor for shipping speeds or production times (each test
+# that needs them puts its own stand-in in place).
+import printful as _pf_offline, printify as _py_offline              # noqa: E402
+_pf_offline.shipping_rates = lambda items, rcpt: (0, {"error": "offline test"})
+_py_offline.production_days = lambda bp, pp, fallback=None: fallback
 
 c = app.app.test_client()
 FAILS = []
@@ -61,9 +66,13 @@ for s in PZ:
         if not lk:
             problems.append((s["id"], "no logo", col))
             continue
-        if s["decoration"] == "embroidery" and lk not in ("icon_red", "icon_white"):
+        # standard edition: stitched items carry the script-only mark (the full logo's tagline
+        # is too fine to stitch). 75th edition: the anniversary logo is one design everywhere.
+        if branding.EDITION == "standard" and s["decoration"] == "embroidery" and lk not in ("icon_red", "icon_white"):
             problems.append((s["id"], "embroidery must use the script-only mark", col, lk))
-        if branding.logo_contrast(col, lk, s["color_hex"][col]) < branding.MIN_CONTRAST:
+        if lk not in branding.EDITIONS[branding.EDITION]:
+            problems.append((s["id"], "logo from another edition", col, lk))
+        if branding.logo_contrast(col, lk, s["color_hex"][col]) < branding.min_contrast(lk):
             problems.append((s["id"], "logo won't read", col, lk))
         if not (s.get("img_variants", {}).get(col) or {}).get(lk):
             problems.append((s["id"], "no preview", col))
@@ -141,7 +150,8 @@ SHIP = {"firstName": "J", "lastName": "T", "addressLine1": "1501 42nd St", "addr
         "city": "West Des Moines", "state": "IA", "postCode": "50266", "country": "US",
         "email": "j@x.com", "phone": "5155551234"}
 CTX = {"purpose": "Sales \u2013 Customer visit / gift", "recipient": "", "justification": "why"}
-POLO = {"type": "swag", "id": "mm1014", "color": "Night Navy", "size": "2XL", "qty": 2, "logo": "white"}
+POLO = {"type": "swag", "id": "mm1014", "color": "Night Navy", "size": "2XL", "qty": 2,
+        "logo": app.SWAG_BY_ID["mm1014"]["fixed_logo"]["Night Navy"]}
 STICKER = {"type": "swag", "id": "ev1", "color": app.SWAG_BY_ID["ev1"]["colors"][0],
            "size": (app.SWAG_BY_ID["ev1"].get("sizes") or [""])[0], "qty": 1,
            "logo": branding.item_logo_options(app.SWAG_BY_ID["ev1"], app.SWAG_BY_ID["ev1"]["colors"][0])[0]}

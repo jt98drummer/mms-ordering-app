@@ -19,11 +19,19 @@ import os, sys, json, collections
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 os.chdir(HERE)
-import printify                                                      # noqa: E402
+import printify, branding                                            # noqa: E402
 
 cat = json.load(open("swag_catalog.json", encoding="utf-8"))
 items = cat if isinstance(cat, list) else cat["items"]
-pub = [i for i in items if i.get("published") and i.get("fulfillment") == "printify"]
+# Every logo edition of every published item (the standard product AND its 75th-
+# anniversary twin): the one not on sale today is the one sold after the switch.
+pub = []
+for i in items:
+    if i.get("published") and i.get("fulfillment") == "printify":
+        for ed in ["standard"] + sorted(i.get("editions") or {}):
+            sold = branding.for_edition(i, ed)
+            pub.append(dict(sold, id="%s[%s]" % (i["id"], ed)))
+print("logo edition on sale now:", branding.EDITION)
 st, shops = printify._req("GET", "/shops.json")
 print("shops:", st, [(s.get("id"), s.get("title"), s.get("sales_channel")) for s in (shops or [])] if st == 200 else shops)
 print("shop used:", printify.shop_id())
@@ -70,8 +78,8 @@ for it in pub:
     status = "OK" if not (bad or logo_bad) else "XX"
     if bad or logo_bad:
         problems += 1
-    print("%s %-7s %-55s variants=%d visible=%s locked=%s %s %s" % (
-        status, it["id"], it["name"][:55], len(p["variants"]), prod.get("visible"), prod.get("is_locked"),
+    print("%s %-16s %-48s variants=%d visible=%s locked=%s %s %s" % (
+        status, it["id"], it["name"][:48], len(p["variants"]), prod.get("visible"), prod.get("is_locked"),
         ("; ".join(bad[:5]) + (" (+%d)" % (len(bad) - 5) if len(bad) > 5 else "")) if bad else "",
         "; ".join(logo_bad[:3]) if logo_bad else ""))
 print("PROBLEMS:", problems, "of", len(pub))

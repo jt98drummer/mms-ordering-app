@@ -20,6 +20,11 @@ for k, v in (("MAIL_MODE", "off"), ("GELATO_MODE", "dry"), ("PRINTFUL_MODE", "dr
     os.environ.setdefault(k, v)
 
 import app, config, gelato, printful, printify, card_profile        # noqa: E402
+# Offline: a test never asks a vendor for shipping speeds or production times (each test
+# that needs them puts its own stand-in in place).
+import printful as _pf_offline, printify as _py_offline              # noqa: E402
+_pf_offline.shipping_rates = lambda items, rcpt: (0, {"error": "offline test"})
+_py_offline.production_days = lambda bp, pp, fallback=None: fallback
 
 FAILS = []
 c = app.app.test_client()
@@ -146,13 +151,13 @@ def line_for(it):
 
 pf_line, py_line = line_for(PF[0]), line_for(PY[0])
 _saved = (config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, config.PRINTIFY_MODE, config.PRINTIFY_API_KEY,
-          printful.estimate_costs, printify.shipping_quote, printful.resolve_variant)
+          printful.estimate_costs, printify.shipping_rates, printful.resolve_variant)
 config.PRINTFUL_MODE = config.PRINTIFY_MODE = "draft"
 config.PRINTFUL_API_KEY = config.PRINTIFY_API_KEY = "test-key"
 # Printful's real estimate for the rehearsal order (PF194438067): embroidery fee + shipping
 printful.estimate_costs = lambda items, rcpt: (200, {"result": {"costs": {
     "subtotal": "35.38", "shipping": "9.78", "digitization": "13.00", "tax": "0.00", "vat": "0", "total": "58.16"}}})
-printify.shipping_quote = lambda lines, ship: (5.79, None)
+printify.shipping_rates = lambda lines, ship: ({"standard": 5.79, "priority": 14.39}, None)
 printful.resolve_variant = lambda pid, color, size: 4012          # (the real one asks Printful)
 as_user("fse@mms.com", "fse")
 q = c.post("/api/quote/swag", json={"items": [pf_line], "ship": SHIP, "payment": "company"}).get_json()
@@ -171,7 +176,7 @@ check("no price from the vendor -> no total shown (never a guess)", (q3.status_c
 r = c.post("/api/checkout", json={"items": [pf_line], "context": CTX, "payment": "company", "ship": SHIP})
 check("...and checkout refuses it before anything is ordered", (r.status_code, r.get_json().get("ok")), (502, False))
 (config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, config.PRINTIFY_MODE, config.PRINTIFY_API_KEY,
- printful.estimate_costs, printify.shipping_quote, printful.resolve_variant) = _saved
+ printful.estimate_costs, printify.shipping_rates, printful.resolve_variant) = _saved
 
 o = {"payment": "company", "items": [pf_line], "_total_usd": 58.16, "total": "$58.16",
      "lines": [{"desc": "Items", "qty": "", "line": "$35.38"}],
@@ -188,6 +193,191 @@ o = {"payment": "company", "items": [pf_line, py_line], "_total_usd": 90.0, "tot
      "printful_result": {"charged": 58.16}, "printify_result": {}}
 check("one vendor hasn't said yet -> the checkout price stands (never half a figure)",
       (app._settle_actual(o), o["total"]), (0, "$90.00"))
+
+print("\n=== SHIPPING: EACH PACKAGE HAS ITS OWN SPEEDS, PRICE AND ARRIVAL ===")
+# Jayce 2026-12-14: the dates shown at checkout must be the vendors' own, and people can
+# pay for a faster speed per package (apparel included). Vendor replies below have the
+# shapes read live that day (West Des Moines; nothing was ordered).
+import datetime                                                       # noqa: E402
+D = datetime.date
+check("business days skip weekends", app._add_workdays(D(2026, 12, 14), 5), D(2026, 12, 21))
+check("...and Christmas and New Year's Day",
+      (app._add_workdays(D(2026, 12, 23), 2), app._add_workdays(D(2026, 12, 31), 1)), (D(2026, 12, 28), D(2027, 1, 4)))
+check("...and Memorial Day, July 4 (observed Friday the 3rd in 2026), Labor Day, Thanksgiving",
+      [d in app._holidays(2026) for d in (D(2026, 5, 25), D(2026, 7, 3), D(2026, 9, 7), D(2026, 11, 26))], [True] * 4)
+check("date ranges read naturally", [app._days_text("2026-12-23", "2026-12-25"), app._days_text("2026-12-26", "2027-01-07"),
+                                     app._days_text("2026-12-18", "2026-12-18"), app._days_text(None, None)],
+      ["Dec 23 \u2013 25", "Dec 26 \u2013 Jan 7", "Dec 18", ""])
+
+_saved = (config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, config.PRINTIFY_MODE, config.PRINTIFY_API_KEY,
+          printful.estimate_costs, printful.shipping_rates, printful.resolve_variant, printful.create_order,
+          printify.shipping_rates, printify.production_days, printify.create_order, printify.wait_until_ready,
+          printify.get_order, printify.cancel, printify.send_to_production, app._today, app._send_receipts)
+config.PRINTFUL_MODE = config.PRINTIFY_MODE = "draft"
+config.PRINTFUL_API_KEY = config.PRINTIFY_API_KEY = "test-key"
+app._today = lambda: D(2026, 12, 14)                                    # a Monday
+app._send_receipts = lambda *a, **k: None
+printful.resolve_variant = lambda pid, color, size: 4012
+PF_RATES = [
+    {"id": "STANDARD", "name": "Flat Rate (Estimated delivery: Dec 23-25)", "rate": "5.35",
+     "minDeliveryDate": "2026-12-23", "maxDeliveryDate": "2026-12-25"},
+    {"id": "STANDARD_CARBON_OFFSET", "name": "Flat Rate, carbon offset", "rate": "5.44",
+     "minDeliveryDate": "2026-12-23", "maxDeliveryDate": "2026-12-25"},
+    {"id": "PRINTFUL_FAST", "name": "Express (Estimated delivery: Dec 18)", "rate": "10.39",
+     "minDeliveryDate": "2026-12-18", "maxDeliveryDate": "2026-12-18"},
+    {"id": "SLOW_AND_DEAR", "name": "Courier", "rate": "19.00",
+     "minDeliveryDate": "2026-12-22", "maxDeliveryDate": "2026-12-26"}]
+# Printful lists Express only when the address has a phone number (seen live)
+printful.shipping_rates = lambda items, rcpt: (200, {"result": PF_RATES if rcpt.get("phone") else PF_RATES[:2]})
+ASKED = []
+
+
+def _estimate(items, rcpt, shipping=None):
+    ASKED.append(shipping)
+    if shipping not in (None, "STANDARD", "PRINTFUL_FAST"):
+        return 400, {"error": {"message": "Invalid shipping method specified"}}
+    post = "10.39" if shipping == "PRINTFUL_FAST" else "5.35"
+    return 200, {"result": {"costs": {"subtotal": "12.75", "shipping": post, "digitization": "0", "tax": "0",
+                                      "vat": "0", "total": "%.2f" % (12.75 + float(post))}}}
+
+
+printful.estimate_costs = _estimate
+printify.shipping_rates = lambda lines, ship: ({"standard": 5.79, "priority": 14.39}, None)
+printify.production_days = lambda bp, pp, fallback=None: 4.0            # Printify's live average, business days
+as_user("fse@mms.com", "fse")
+
+
+def quote(items, methods=None, ship=SHIP):
+    return c.post("/api/quote/swag", json={"items": items, "ship": ship, "payment": "company",
+                                           **({"ship_methods": methods} if methods else {})}).get_json()
+
+
+q = quote([pf_line])
+p = q["packages"][0]
+check("Printful package: Standard and Express, each with Printful's own price and dates",
+      [(o["id"], o["label"], o["price"], o["min"], o["max"], o["estimated"]) for o in p["options"]],
+      [("STANDARD", "Standard", 5.35, "2026-12-23", "2026-12-25", False),
+       ("PRINTFUL_FAST", "Express", 10.39, "2026-12-18", "2026-12-18", False)])
+check("...the carbon-offset twin and a dearer choice that arrives no sooner are left out",
+      [o["id"] for o in p["options"] if o["id"] in ("STANDARD_CARBON_OFFSET", "SLOW_AND_DEAR")], [])
+check("...Standard unless something else is picked, priced exactly as before (no shipping field sent)",
+      (p["method"], q["ship_methods"], q["total"], ASKED), ("STANDARD", {"printful": "STANDARD"}, 18.10, [None]))
+q = quote([pf_line], {"printful": "PRINTFUL_FAST"})
+p = q["packages"][0]
+check("Express picked -> Printful prices THAT speed, and the total and the line say so",
+      (ASKED[-1], q["total"], p["method"], p["method_label"], p["price"], p["min"],
+       [x["label"] for x in q["parts"] if x.get("kind") == "shipping"]),
+      ("PRINTFUL_FAST", 23.14, "PRINTFUL_FAST", "Express", 10.39, "2026-12-18", ["Shipping (Printful, Express)"]))
+q = quote([pf_line], {"printful": "OVERNIGHT_MAGIC"})
+check("the cart asking for a speed Printful doesn't list -> Standard is shown and priced (the cart adopts it)",
+      (q["ok"], q["ship_methods"], q["total"]), (True, {"printful": "STANDARD"}, 18.10))
+q = quote([pf_line], None, dict(SHIP, phone=""))
+check("no phone number -> only Standard, with a hint that Express needs one",
+      ([o["id"] for o in q["packages"][0]["options"]], "phone number" in q["packages"][0]["hint"]), (["STANDARD"], True))
+
+q = quote([py_line])
+p = q["packages"][0]
+check("Printify package: Standard and Priority at Printify's prices",
+      [(o["id"], o["label"], o["price"]) for o in p["options"]], [("standard", "Standard", 5.79), ("priority", "Priority", 14.39)])
+# 4 business days to make (Dec 18), then 2-5 in the post (Dec 22 - 28: Christmas isn't a working day); Priority 2-3
+check("...dates are an ESTIMATE from Printify's own numbers, in business days, and are labelled so",
+      [(o["min"], o["max"], o["estimated"]) for o in p["options"]],
+      [("2026-12-22", "2026-12-28", True), ("2026-12-22", "2026-12-23", True)])
+check("...and the package says how the estimate was made",
+      ("estimate" in p["basis"], "4 business days to make" in p["basis"], "2\u20135 business days" in p["basis"]), (True, True, True))
+q = quote([py_line], {"printify": "priority"})
+check("Priority picked -> Printify's priority price is in the total and on the line",
+      (q["total"], q["ship_methods"], [x["label"] for x in q["parts"] if x.get("kind") == "shipping"]),
+      (round(py_item + 14.39, 2), {"printify": "priority"}, ["Shipping (Printify, Priority)"]))
+q = quote([pf_line, py_line], {"printful": "PRINTFUL_FAST"})
+check("two vendors = two packages, each with its own speed", [(x["key"], x["method"]) for x in q["packages"]],
+      [("printful", "PRINTFUL_FAST"), ("printify", "standard")])
+
+# the picked speed rides to each vendor's order, and only when it isn't the default
+SENT = {}
+
+
+def _pf_order(items, rcpt, external_id=None, **kw):
+    SENT["printful"] = kw
+    return 200, {"result": {"id": 1, "external_id": external_id, "costs": {"total": "23.14"}}}
+
+
+def _py_order(external_id, lines, ship, **kw):
+    SENT["printify"] = kw
+    return 200, {"id": "py-1", "status": "on-hold"}
+
+
+printful.create_order, printify.create_order = _pf_order, _py_order
+printify.wait_until_ready = lambda pid, max_wait=12: "on-hold"
+printify.get_order = lambda pid: (200, {"status": "on-hold", "total_price": int(round(py_item * 100)),
+                                        "total_shipping": 1439, "total_tax": 0})
+printify.cancel = printify.send_to_production = lambda pid: (200, {})
+as_user("boss@mms.com", "manager")
+r = c.post("/api/checkout", json={"items": [pf_line, py_line], "context": CTX, "payment": "company", "ship": SHIP,
+                                  "ship_methods": {"printful": "PRINTFUL_FAST", "printify": "priority"}})
+j = r.get_json()
+sw = next((o for o in j.get("orders", []) if o.get("kind") == "swag"), {})
+check("checkout with Express + Priority -> placed", (r.status_code, sw.get("status")), (200, "placed"))
+check("...Printful's order carries Express, Printify's carries Priority",
+      (SENT.get("printful"), SENT.get("printify")), ({"shipping": "PRINTFUL_FAST"}, {"shipping": "priority"}))
+check("...Printify's code for Priority is 2 (Standard is 1)", (printify.SHIPPING["priority"], printify.SHIPPING["standard"]), (2, 1))
+check("...the shopper is told each package's speed and arrival",
+      [(d["vendor"], d["speed"], d["when"]) for d in sw.get("deliveries", [])],
+      [("Printful", "Express", "Arrives Dec 18"), ("Printify", "Priority", "Estimated Dec 22 \u2013 23")])
+SENT.clear()
+r = c.post("/api/checkout", json={"items": [pf_line, py_line], "context": CTX, "payment": "company", "ship": SHIP})
+check("no pick -> the vendors' orders are sent exactly as before (no shipping field at all)",
+      (r.status_code, SENT.get("printful"), SENT.get("printify")), (200, {}, {}))
+SENT.clear()
+printify.shipping_rates = lambda lines, ship: ({"standard": 5.79, "priority": None}, None)
+r = c.post("/api/checkout", json={"items": [py_line], "context": CTX, "payment": "company", "ship": SHIP,
+                                  "ship_methods": {"printify": "priority"}})
+check("a speed that is no longer offered at checkout -> refused (409), nothing ordered, never swapped",
+      (r.status_code, r.get_json().get("ok"), SENT), (409, False, {}))
+printify.shipping_rates = lambda lines, ship: ({"standard": 5.79, "priority": 14.39}, None)
+
+# a request waiting for approval keeps its speed; its dates are worded by when it was quoted
+as_user("emp@mms.com", "employee")
+r = c.post("/api/checkout", json={"items": [pf_line], "context": CTX, "payment": "company", "ship": SHIP,
+                                  "ship_methods": {"printful": "PRINTFUL_FAST"}})
+jr = r.get_json()
+sw = next((o for o in jr.get("orders", []) if o.get("kind") == "swag"), {})
+check("an employee's Express request waits for approval, and says the date depends on it",
+      (sw.get("status"), [d["when"] for d in sw.get("deliveries", [])]), ("pending", ["Arrives Dec 18 if approved today"]))
+key = jr.get("approval_key")
+as_user("mgr@mms.com", "manager")
+page = c.get("/approvals?order=%s" % key).get_data(as_text=True)
+check("...the approver sees the speed, what it costs and when it would arrive",
+      ("Express" in page, "$10.39" in page, "Arrives Dec 18 if approved today" in page), (True, True, True))
+SENT.clear()
+r = c.post("/approvals/%s/decide" % key, data={"t": app._decide_token("mgr@mms.com", key), "action": "approve"})
+check("...and once approved, Printful's order still carries Express (the pick survives the wait)",
+      (r.status_code, (app._load_pending(sw.get("order_id")) or {}).get("status"), SENT.get("printful")),
+      (303, "placed", {"shipping": "PRINTFUL_FAST"}))
+pkg = {"vendor": "Printful", "min": "2026-12-18", "max": "2026-12-18", "estimated": False}
+check("...looked at a day later, the approver is told the date has moved",
+      app._arrival_text(pkg, "2026-12-13", placed=False),
+      "Arrives Dec 18 if it had been approved on Dec 13; approving later moves this out")
+order = {"oid": "SWAG-T", "quoted_on": "2026-12-11", "_ship": SHIP, "items": [dict(pf_line, name="Tee", price=12.75)],
+         "packages": [dict(pkg, key="printful", method="PRINTFUL_FAST", min="2026-12-16", max="2026-12-16")]}
+app._refresh_arrivals(order)
+check("approved on a later day -> the receipt carries Printful's NEW date, not the one from the request",
+      (order["packages"][0]["min"], app._delivery_rows(order)[0]["when"]), ("2026-12-18", "Arrives Dec 18"))
+printful.shipping_rates = lambda items, rcpt: (0, {"error": "down"})
+order["packages"][0].update(min="2026-12-16", max="2026-12-16")
+app._refresh_arrivals(order)
+check("...and if Printful can't say, the old date is shown as old (never passed off as current)",
+      app._delivery_rows(order)[0]["when"], "Arrives Dec 16 as quoted on Dec 11, before it was approved; it may arrive later")
+
+# anniversary gifts ship Standard (MMS pays the shipping on a gift)
+printful.shipping_rates = lambda items, rcpt: (200, {"result": PF_RATES})
+q, _why = app._swag_quote(SHIP, [dict(pf_line, name="Tee", price=12.75)], {"printful": "PRINTFUL_FAST"}, choice=False)
+check("an anniversary gift ships Standard: no faster speed is offered or charged",
+      (q["ship_methods"], [o["id"] for o in q["packages"][0]["options"]], q["total"]), ({"printful": "STANDARD"}, ["STANDARD"], 18.10))
+(config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, config.PRINTIFY_MODE, config.PRINTIFY_API_KEY,
+ printful.estimate_costs, printful.shipping_rates, printful.resolve_variant, printful.create_order,
+ printify.shipping_rates, printify.production_days, printify.create_order, printify.wait_until_ready,
+ printify.get_order, printify.cancel, printify.send_to_production, app._today, app._send_receipts) = _saved
 
 print("\n=== VENDORS MUST BE IN THE SAME MODE ===")
 _saved = (config.GELATO_MODE, config.GELATO_API_KEY, config.AUTH_ENABLED, gelato.create_order, app._fulfill_swag)
@@ -255,6 +445,92 @@ for label, card in (("name", dict(CARD, name="John Doe")), ("email", dict(CARD, 
           (r.status_code, "John Doe" in (r.get_json() or {}).get("error", "")), (400, True))
 r = c.get("/admin/cardprofiles?token=mms-discover")
 check("the contact list page is refused while ADMIN_TOKEN is the public default", r.status_code, 403)
+
+print("\n=== LOGO EDITION: 75TH-ANNIVERSARY LOGO FOR 2027, THE STANDARD LOGO AGAIN IN 2028 ===")
+# Jayce 2026-12-14: every MMS logo on business cards, apparel and swag becomes the 75th
+# logo for 2027 only; documents keep the standard logo. This suite runs in either edition.
+branding = app.branding
+ED = branding.EDITION
+print("logo edition in force:", ED)
+_saved = (config.LOGO_EDITION, config.LOGO_EDITION_UNTIL)
+config.LOGO_EDITION, config.LOGO_EDITION_UNTIL = "auto", "2027-12-31"
+check("by date: the 75th logo through Dec 31 2027, the standard logo from Jan 1 2028",
+      [branding.pick_edition(D(2026, 12, 14)), branding.pick_edition(D(2027, 12, 31)), branding.pick_edition(D(2028, 1, 1))],
+      ["75th", "75th", "standard"])
+config.LOGO_EDITION = "standard"
+check("...and LOGO_EDITION in Render overrides the date either way", branding.pick_edition(D(2027, 6, 1)), "standard")
+config.LOGO_EDITION, config.LOGO_EDITION_UNTIL = _saved
+
+RAW = json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json"), encoding="utf-8"))
+raw_pub = sorted(i["id"] for i in RAW if i.get("published") and i.get("fulfillment") in ("printful", "printify"))
+check("every item in the store is sold in this edition (none dropped for a missing logo build or picture)",
+      [i for i in raw_pub if not app.SWAG_BY_ID[i].get("published")], [])
+bad = []
+for it in app.SWAG:
+    if not it.get("published") or it.get("fulfillment") not in ("printful", "printify"):
+        continue
+    for col in it.get("colors") or []:
+        opts = branding.item_logo_options(it, col)
+        if not opts or any(k not in branding.EDITIONS[ED] for k in opts):
+            bad.append((it["id"], col, opts))
+        for k in opts:
+            url = (it.get("img_variants", {}).get(col) or {}).get(k)
+            if not url or not os.path.exists(app._asset_path(url)):
+                bad.append((it["id"], col, k, "no picture"))
+            elif ("__%s." % k) not in url:
+                bad.append((it["id"], col, k, "picture of another logo", url))
+    hero = it.get("image") or ""
+    if not os.path.exists(app._asset_path(hero)):
+        bad.append((it["id"], "store picture missing", hero))
+    elif ED != "standard" and not any(("__%s." % k) in hero for k in branding.EDITIONS[ED]):
+        bad.append((it["id"], "store picture shows another edition's logo", hero))
+check("every colour offers only this edition's logos, each with its own picture of exactly that logo", bad, [])
+
+bad = []
+for it in RAW:
+    for name, over in (it.get("editions") or {}).items():
+        if it.get("fulfillment") == "printify" and it.get("published"):
+            base, mine = it.get("printify") or {}, over.get("printify") or {}
+            if not mine.get("product_id") or mine.get("product_id") == base.get("product_id"):
+                bad.append((it["id"], name, "must be its own Printify product (the standard one is kept for 2028)"))
+            extra = set(mine.get("variants") or {}) - set(base.get("variants") or {})
+            if extra or not mine.get("variants"):
+                bad.append((it["id"], name, "sizes/colours the standard product doesn't have", sorted(extra)[:3]))
+            sold = branding.for_edition(it, name)
+            for col in sold.get("colors") or []:
+                if (sold.get("fixed_logo") or {}).get(col) not in branding.EDITIONS[name]:
+                    bad.append((it["id"], name, col, "no %s logo for this colour" % name))
+                if not any(k.startswith(col + "|") for k in sold["printify"]["variants"]):
+                    bad.append((it["id"], name, col, "colour offered but not on the %s product" % name))
+check("each Printify item's 75th version is its own product, with only real sizes and a 75th logo per colour", bad, [])
+
+other = "white" if ED == "75th" else "mms75_white"
+as_user("boss@mms.com", "manager")
+r = c.post("/api/checkout", json={"items": [dict(pf_line, logo=other)], "context": CTX, "payment": "company", "ship": SHIP})
+check("a cart line saved with the other edition's logo is refused (it can't be made as pictured), not re-logoed",
+      (r.get_json().get("ok"), "add it again" in (r.get_json().get("error") or "")), (False, True))
+import mail_design                                                    # noqa: E402
+want_site = {"75th": "header_logo_75th.png"}.get(ED, "header_logo.png")
+want_mail = {"75th": "mms75_red_black.png"}.get(ED, "mms_red_black.png")
+home = c.get("/").get_data(as_text=True)
+check("the site header and the emails carry this edition's logo",
+      (("/asset/%s?" % want_site) in home, os.path.basename(mail_design.LOGO_FILE)), (True, want_mail))
+for t in ("swag.jpg", "cards.jpg"):
+    url = app.tile_url(t) or ""
+    check("homepage tile %s is this edition's" % t,
+          (os.path.exists(app._asset_path(url.split("?")[0])), ("/tiles/%s/" % ED) in url), (True, ED != "standard"))
+check("the Documents tile keeps the standard MMS logo (documents don't change)",
+      "/tiles/documents.jpg" in (app.tile_url("documents.jpg") or ""), True)
+import card_render                                                    # noqa: E402
+check("business cards are drawn on this edition's front",
+      os.path.basename(card_render.blank_path()), {"75th": "front_blank_75th.png"}.get(ED, "front_blank.png"))
+
+print("\n=== INTERNAL STORE: KEPT OUT OF SEARCH ENGINES ===")
+r = c.get("/robots.txt")
+check("robots.txt tells every crawler to stay out", (r.status_code, r.get_data(as_text=True).split()), (200, ["User-agent:", "*", "Disallow:", "/"]))
+check("every response says noindex (pages, files, the health check)",
+      ["noindex" in (c.get(p).headers.get("X-Robots-Tag") or "") for p in ("/", "/health", "/asset/header_logo.png", "/robots.txt")],
+      [True] * 4)
 
 print("\n" + ("ALL LAUNCH-SAFETY CHECKS PASSED" if not FAILS else "%d FAILED: %s" % (len(FAILS), FAILS)))
 sys.exit(1 if FAILS else 0)

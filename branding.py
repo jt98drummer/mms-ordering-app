@@ -11,7 +11,18 @@ assets/print/, vectors in assets/print/vector/):
 The store lets the shopper pick a logo from the set that suits the garment
 colour; the choice flows through checkout to fulfillment (print file +
 embroidery thread colours) so the item ships exactly as previewed.
+
+LOGO EDITIONS (Jayce 2026-12-14): for 2027 every product carries the "MMS 75
+YEARS" anniversary logo; in 2028 the store goes back to the logos above. The
+anniversary set is the three files the designer supplied, used byte-for-byte:
+  mms75_red_black  Red MMS + black "75 YEARS"  -> light garments
+  mms75_white      All white                   -> dark garments
+  mms75_red        All red                     -> light garments, one-colour look
+There is NO red + white anniversary file, so dark garments get the all-white one.
+EDITION says which set the store sells; for_edition() gives a catalog item as it
+is sold in that set (its own previews, print positions and Printify product).
 """
+import datetime
 import config
 
 # key -> file (in assets/print), display label, embroidery thread palette
@@ -23,7 +34,67 @@ LOGOS = {
     # The script-only mark in white thread (Jayce 2026-12-01): the brand guide's approved
     # white MMS, without the tagline that can't be stitched. Embroidery on Printify only.
     "icon_white": {"file": "mms_icon_white.png", "label": "White MMS icon (no text)", "threads": ["#FFFFFF"]},
+    # 75th-anniversary edition (2027): the designer's files, unchanged.
+    "mms75_red_black": {"file": "mms75_red_black.png", "label": "MMS 75 Years, red + black", "threads": ["#C8102E", "#000000"]},
+    "mms75_white":     {"file": "mms75_white.png",     "label": "MMS 75 Years, all white",   "threads": ["#FFFFFF"]},
+    "mms75_red":       {"file": "mms75_red.png",       "label": "MMS 75 Years, all red",     "threads": ["#C8102E"]},
 }
+# Which logos each edition sells. A logo key belongs to exactly one edition, so a
+# preview file (<item>__<colour>__<logo>) can never be mistaken for the other set's.
+EDITIONS = {
+    "standard": ["red_black", "red_white", "white", "icon_red", "icon_white"],
+    "75th":     ["mms75_red_black", "mms75_white", "mms75_red"],
+}
+# Width / height of each edition's print files (every file in a set is the same
+# size). Print boxes are sized from this, so the box matches the artwork exactly.
+ASPECTS = {"standard": 4555.0 / 1482.0, "75th": 3000.0 / 1122.0}
+
+
+def pick_edition(today=None):
+    """The edition in force: config.LOGO_EDITION, or by date when it is "auto"."""
+    e = (config.LOGO_EDITION or "auto").strip().lower()
+    if e in EDITIONS:
+        return e
+    try:
+        until = datetime.date.fromisoformat(config.LOGO_EDITION_UNTIL)
+    except (TypeError, ValueError):
+        until = datetime.date(2027, 12, 31)
+    return "75th" if (today or datetime.date.today()) <= until else "standard"
+
+
+EDITION = pick_edition()          # decided when the app starts
+
+
+def edition_of(key):
+    return next((e for e, keys in EDITIONS.items() if key in keys), "standard")
+
+
+def aspect(key=None):
+    """Width / height of a logo's print file (of the edition in force when no key)."""
+    return ASPECTS[edition_of(key) if key else EDITION]
+
+
+def for_edition(item, ed=None):
+    """A catalog item as it is sold in a logo edition. The item itself is the
+    standard edition; `editions[<name>]` holds what differs (print positions, the
+    Printify product that carries that logo, logo per colour, colours). An item
+    that was never built for the edition is NOT sold in it: showing or ordering it
+    would mean a preview or a print with the other edition's logo."""
+    ed = ed or EDITION
+    out = {k: v for k, v in (item or {}).items() if k != "editions"}
+    if ed == "standard":
+        return out
+    over = ((item or {}).get("editions") or {}).get(ed)
+    if not over:
+        if out.get("fulfillment") in ("printful", "printify"):
+            out["published"] = False
+        return out
+    for k, v in over.items():
+        if k in ("printful", "printify") and isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = dict(out[k], **v)
+        else:
+            out[k] = v
+    return out
 # Logos used ONLY as a Printify item's fixed per-colour logo, never offered by the
 # generic picker (Printful items have no pre-rendered mockups for them).
 FIXED_ONLY = {"icon_white"}
@@ -37,14 +108,26 @@ LOGO_INKS = {
     "white":     ["#FFFFFF"],
     "icon_red":  ["#C8102E"],
     "icon_white": ["#FFFFFF"],
+    "mms75_red_black": ["#C8102E", "#000000"],
+    "mms75_white":     ["#FFFFFF"],
+    "mms75_red":       ["#C8102E"],
 }
 # Minimum contrast ratio between an ink and the garment. Lower than the WCAG
 # 3:1 text rule on purpose: these are large, bold embroidered/printed marks on
 # fabric, not small screen text. 2.0 keeps red-on-navy (2.43) — which reads
 # well in the real mockups — while dropping white-on-heather-grey (1.84).
 MIN_CONTRAST = 2.0
+# A logo that needs MORE than MIN_CONTRAST. The all-red anniversary logo sets its
+# thin "75 YEARS" lettering in red too: bold red script reads on navy (2.43), thin
+# red lettering does not, so it is only offered where red is clearly legible.
+LOGO_MIN = {"mms75_red": 3.0}
 # Tie-break order when several logos contrast equally well.
-_PREFERENCE = ["white", "red_black", "red_white", "icon_red"]
+_PREFERENCE = ["white", "red_black", "red_white", "icon_red", "icon_white",
+               "mms75_red_black", "mms75_white", "mms75_red"]
+
+
+def min_contrast(key):
+    return LOGO_MIN.get(key, MIN_CONTRAST)
 
 # display colour -> hex chip (for the storefront swatch preview)
 COLOR_HEX = {
@@ -107,8 +190,9 @@ def logo_options(color, hexcode=None):
     #5c5e5d on the UA polo but #cececc on the Bella tee), so deciding from
     the display name alone would offer a white logo on a near-white garment.
     """
-    scored = [(logo_contrast(color, k, hexcode), -_PREFERENCE.index(k), k) for k in LOGOS if k not in FIXED_ONLY]
-    ok = [t for t in scored if t[0] >= MIN_CONTRAST]
+    scored = [(logo_contrast(color, k, hexcode), -_PREFERENCE.index(k), k)
+              for k in EDITIONS[EDITION] if k not in FIXED_ONLY]
+    ok = [t for t in scored if t[0] >= min_contrast(t[2])]
     if not ok:                                  # never leave an item unbrandable
         ok = [max(scored)]
     return [k for _c, _p, k in sorted(ok, reverse=True)]
@@ -142,6 +226,15 @@ def item_logo_options(item, color):
 
 
 def item_valid_logo(item, color, key):
+    """The logo this item + colour is really made with: the shopper's pick when the
+    colour offers it, else the default. A Printify item's colour has ONE logo baked
+    into its product (`fixed_logo`), so that is always the answer for it, whatever
+    was asked for (it used to answer from the generic list, so an order line could
+    name a logo the product doesn't carry, and its email picture fell back to the
+    item's first colour)."""
+    fixed = ((item or {}).get("fixed_logo") or {}).get(color)
+    if fixed:
+        return fixed
     return valid_logo(color, key, item_hex(item, color))
 
 

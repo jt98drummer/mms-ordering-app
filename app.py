@@ -22,7 +22,12 @@ for d in (config.FILES_DIR, config.OUTBOX_DIR, config.PENDING_DIR,
           config.PRINT_DIR, config.ORDERS_DIR):
     os.makedirs(d, exist_ok=True)
 ORDER_LOG = config.ORDER_LOG          # on the persistent disk — survives redeploys
-SWAG = json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json"), encoding="utf-8"))
+# Every item as it is sold in the logo edition in force (branding.EDITION: the 75th-
+# anniversary logos for 2027, the standard MMS logos otherwise). From here on an item's
+# logos, print position, Printify product and previews are that edition's, and an item
+# that was never built for the edition is not sold in it.
+SWAG = [branding.for_edition(s) for s in
+        json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json"), encoding="utf-8"))]
 SWAG_BY_ID = {s["id"]: s for s in SWAG}
 # precompute the per-colour logo choices, colour chips, and the pre-rendered
 # colour x logo mockup image map so the product page can preview any combination.
@@ -62,6 +67,15 @@ for _s in SWAG:
         if _m:
             _iv[_c] = _m
     _s["img_variants"] = _iv
+    if branding.EDITION != "standard" and _cols:
+        # The item's main picture = this edition's default colour x logo preview (the
+        # catalog's `image` file shows the standard logo).
+        _hero = _iv.get(_cols[0], {}).get(_s["logo_default"][_cols[0]])
+        if _hero:
+            _s["image"] = _hero
+        elif _s.get("published") and _s.get("fulfillment") in ("printful", "printify"):
+            _s["published"] = False        # no preview with this edition's logo: don't sell it blind
+            app.logger.error("%s has no %s preview for %s: hidden from the store", _s["id"], branding.EDITION, _cols[0])
 
 
 def _file_v(folder, name):
@@ -73,12 +87,51 @@ def _file_v(folder, name):
         return 0
 
 
+def edition_asset(name):
+    """URL of an asset as the logo edition in force shows it: assets/<name> for the
+    standard edition, assets/<stem>_<edition>.<ext> for another one when that file
+    exists (the 75th-anniversary site logo), else the standard file. Cache-busted."""
+    stem, ext = os.path.splitext(name)
+    alt = "%s_%s%s" % (stem, branding.EDITION, ext)
+    if branding.EDITION != "standard" and os.path.exists(os.path.join(config.ASSET_DIR, alt)):
+        name = alt
+    return "/asset/%s?v=%d" % (name, _file_v(config.ASSET_DIR, name))
+
+
+def tile_url(name):
+    """URL of a homepage / category tile. Tiles show products and the logo, so an
+    edition has its own set in assets/tiles/<edition>/ (gen_swag_tile.py,
+    gen_category_tiles.py, gen_tiles.py); a tile it doesn't have falls back to the
+    standard one. None when there is no such tile at all."""
+    for sub in ([branding.EDITION] if branding.EDITION != "standard" else []) + [""]:
+        rel = "/".join(x for x in ("tiles", sub, name) if x)
+        if os.path.exists(os.path.join(config.ASSET_DIR, *rel.split("/"))):
+            return "/asset/%s?v=%d" % (rel, _file_v(config.ASSET_DIR, rel))
+    return None
+
+
+# Internal store, not a public shop (Jayce 2026-12-14): never in a search engine.
+# Sign-in already keeps the pages private; this also keeps the address and the
+# public bits (sign-in page, /health, print files) out of search results.
+@app.after_request
+def _no_index(resp):
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    return resp
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    return app.response_class("User-agent: *\nDisallow: /\n", mimetype="text/plain")
+
+
 @app.context_processor
 def inject_globals():
     u = auth.current_user()
     return {
         "static_v": lambda name: _file_v(app.static_folder, name),
         "asset_v": lambda name: _file_v(config.ASSET_DIR, name),
+        "tile": tile_url,
+        "site_logo": edition_asset("header_logo.png"),
         "mode": config.GELATO_MODE,
         "user": u,
         "auth_enabled": config.AUTH_ENABLED,
@@ -224,6 +277,7 @@ def _mk_order(store, oid, u, payment, qty, lines, ctx, ship, ship_name, status, 
         "ship_summary": "%s, %s, %s %s %s" % (ship_name, ship.get("addressLine1", ""),
                         ship.get("city", ""), ship.get("state", ""), ship.get("postCode", "")),
         "_ship": ship,
+        "quoted_on": _today().isoformat(),      # the day its prices and delivery dates were quoted
     }
 
 def _place_print(oid, ship, print_items, shipment_method=None):
@@ -372,7 +426,23 @@ def _order_block(m, o, title=None):
              for l in o.get("lines") or [] if l.get("qty") in ("", None)]
     return [md.heading(md.esc(title or o["store"]), "Order %s &middot; %s" % (md.esc(o["oid"]), _vendor_of(o))),
             md.items(_order_items(m, o)),
-            md.costs(costs, "Charged to your card" if paid else "Order total", md.esc(o.get("total", "-")))]
+            md.costs(costs, "Charged to your card" if paid else "Order total", md.esc(o.get("total", "-")))
+            ] + _delivery_block(o)
+
+
+def _delivery_block(o):
+    """Each package of an order: what's in it, the shipping speed, when it arrives.
+    Not shown for an order that was rejected or failed (nothing ships)."""
+    if o.get("status") not in ("placed", "pending", "paid", "awaiting_payment"):
+        return []
+    rows = _delivery_rows(o, placed=o.get("status") != "pending")
+    return [md.facts([("%s package" % md.esc(r["vendor"]),
+                       "%s<br><b>%s shipping</b>%s &middot; %s%s" % (
+                           md.esc(r["what"]), md.esc(r["speed"]),
+                           " (%s)" % md.esc(r["price"]) if r["price"] else "", md.esc(r["when"]),
+                           '<br><span style="font-size:12px;color:%s">%s</span>' % (md.MUTED, md.esc(r["basis"]))
+                           if r["estimated"] and r["basis"] else ""))
+                      for r in rows])] if rows else []
 
 
 def _card_previews(m, orders):
@@ -909,6 +979,263 @@ def _personal_charge(ship, items):
             "card_fee": d(fee), "total": d(vendor + fee)}, ""
 
 
+def _personal_packages(ship, items):
+    """Delivery of a personal-card order (Printful, Standard shipping), for the cart
+    and the receipt. [] when Printful can't say."""
+    if config.PRINTFUL_MODE == "dry" or not config.PRINTFUL_API_KEY:
+        return []
+    try:
+        pf_items, rcpt = _printful_parts({"_ship": ship}, items)
+        opts = [o for o in _printful_speeds(pf_items, rcpt) if o["id"] == "STANDARD"]
+        return [_package("printful", items, opts, "STANDARD",
+                         "Printful's own dates, including the time to make the items.")] if opts else []
+    except Exception:
+        app.logger.exception("could not get the delivery dates of a personal-card order")
+        return []
+
+
+# ---------------- shipping: one package per vendor, its speeds, its arrival ----------------
+# Jayce 2026-12-14: "what people are seeing upon checkout is accurate" and "provide the
+# employees options for delivery dates as FSEs may need things expedited, including
+# apparel". A cart ships as up to three packages (Gelato: cards + documents; Printful;
+# Printify), each with its own speeds, price and arrival:
+#   Gelato   -> its quote's methods and dates (gelato.shipping_options; unchanged)
+#   Printful -> its own rates for this exact package: Standard, and Express when it
+#               offers it, with ITS delivery dates (they include making the items)
+#   Printify -> Standard and Priority at its prices. Printify quotes NO delivery date
+#               before an order exists, so the store shows an ESTIMATE and says so:
+#               Printify's average business days to make the item (read live) + its
+#               catalog's transit days.
+# The speed picked rides to the vendor's order (order["ship_methods"]) and its price is
+# part of the vendors' quote, so the total, the approval and the receipt all carry it.
+SHIP_DEFAULT = {"printful": "STANDARD", "printify": "standard"}
+SHIP_GONE = ("The shipping option you picked is no longer offered for these items and this address. "
+             "Please choose a shipping option again.")
+_PF_SPEEDS = {"STANDARD": "Standard", "PRINTFUL_FAST": "Express"}
+# Printify's help center: Priority travels in 2-3 business days (making the item takes
+# just as long). Its catalog API lists no transit days for priority.
+PRINTIFY_PRIORITY_TRANSIT = (2, 3)
+
+
+def _today():
+    return anniversary._today()
+
+
+def _holidays(year):
+    """The days US makers and carriers are closed (observed dates)."""
+    d = datetime.date
+    def nth(month, weekday, n):                 # n-th weekday of a month; n=-1 = the last
+        if n > 0:
+            first = d(year, month, 1)
+            return first + datetime.timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+        last = d(year + (month == 12), month % 12 + 1, 1) - datetime.timedelta(days=1)
+        return last - datetime.timedelta(days=(last.weekday() - weekday) % 7)
+    def observed(day):                          # Saturday -> Friday, Sunday -> Monday
+        return day - datetime.timedelta(days=1) if day.weekday() == 5 else \
+            day + datetime.timedelta(days=1) if day.weekday() == 6 else day
+    return {observed(d(year, 1, 1)), nth(5, 0, -1), observed(d(year, 7, 4)), nth(9, 0, 1),
+            nth(11, 3, 4), observed(d(year, 12, 25)), observed(d(year + 1, 1, 1))}
+
+
+def _add_workdays(day, n):
+    """`day` plus n business days (weekends and the holidays above don't count)."""
+    n = int(n)
+    while n > 0:
+        day += datetime.timedelta(days=1)
+        if day.weekday() < 5 and day not in _holidays(day.year):
+            n -= 1
+    return day
+
+
+def _iso_day(v):
+    v = str(v or "")[:10]
+    return v if re.match(r"^\d{4}-\d{2}-\d{2}$", v) else None
+
+
+def _day_text(iso):
+    try:
+        d = datetime.date.fromisoformat(iso)
+        return "%s %d" % (d.strftime("%b"), d.day)
+    except (TypeError, ValueError):
+        return ""
+
+
+def _days_text(lo, hi):
+    """'Dec 23 - 25', 'Dec 26 - Jan 7', 'Dec 18' or ''."""
+    a, b = _day_text(lo), _day_text(hi or lo)
+    if not a:
+        return ""
+    if a == b:
+        return a
+    return "%s \u2013 %s" % (a, b.split(" ")[1] if a.split(" ")[0] == b.split(" ")[0] else b)
+
+
+def _pkg_names(its):
+    return ["%s%s" % (i.get("name") or SWAG_BY_ID.get(i.get("id"), {}).get("name") or "Item",
+                      " \u00d7%d" % int(i["qty"]) if int(i.get("qty", 1)) > 1 else "") for i in its]
+
+
+def _printful_speeds(pf_items, rcpt):
+    """Printful's shipping choices for this exact package, cheapest first:
+    [{"id", "label", "price", "min", "max", "estimated": False}], or [] when it
+    couldn't list them. A dearer choice that arrives no sooner is left out, and so
+    is the carbon-offset variant of Standard (same service, a few cents more)."""
+    st, res = printful.shipping_rates(pf_items, rcpt)
+    rows = res.get("result") if (st == 200 and isinstance(res, dict)) else None
+    if not isinstance(rows, list):
+        app.logger.warning("Printful shipping rates failed: %s %s", st, str(res)[:200])
+        return []
+    opts = []
+    for r in rows:
+        rid, price = str(r.get("id") or ""), _num(r.get("rate"), None)
+        if not rid or price is None or "CARBON" in rid.upper():
+            continue
+        label = _PF_SPEEDS.get(rid) or re.sub(r"\s*\(.*$", "", str(r.get("name") or "")).strip() or rid.title()
+        opts.append({"id": rid, "label": label, "price": price, "min": _iso_day(r.get("minDeliveryDate")),
+                     "max": _iso_day(r.get("maxDeliveryDate")), "estimated": False})
+    opts.sort(key=lambda o: (o["price"], o["id"] != "STANDARD"))
+    keep = []
+    for o in opts:
+        if any(k["max"] and o["max"] and k["max"] <= o["max"] for k in keep):
+            continue
+        keep.append(o)
+    return keep
+
+
+def _printify_lead(its):
+    """(average business days to make, business days in transit [lo, hi], days
+    Printify allows itself to ship) for the slowest item of a Printify package, or
+    None when its times aren't known."""
+    prod, lo, hi, within = 0.0, 0, 0, 0
+    for i in its:
+        py = SWAG_BY_ID.get(i.get("id"), {}).get("printify") or {}
+        lead = py.get("lead") or {}
+        p = printify.production_days(py.get("blueprint_id"), py.get("print_provider_id"), lead.get("production_days"))
+        t = (lead.get("transit_days") or {}).get("standard")
+        if not p or not t:
+            return None
+        prod, lo, hi = max(prod, float(p)), max(lo, int(t[0])), max(hi, int(t[1]))
+        within = max(within, int(lead.get("ship_within_days") or 0))
+    return (prod, [lo, hi], within) if prod else None
+
+
+def _printify_speeds(its, rates):
+    """(choices, how the estimate was made) for a Printify package. rates =
+    printify.shipping_rates(): {"standard": $, "priority": $}. Dates are the store's
+    ESTIMATE from Printify's own numbers, counted in business days from today."""
+    lead, today = _printify_lead(its), _today()
+    def dates(lo, hi):
+        if not lead:
+            return None, None
+        made = _add_workdays(today, int(math.ceil(lead[0] - 1e-9)))
+        return _add_workdays(made, lo).isoformat(), _add_workdays(made, hi).isoformat()
+    opts, pri = [], None
+    lo, hi = dates(*lead[1]) if lead else (None, None)
+    opts.append({"id": "standard", "label": "Standard", "price": rates["standard"], "min": lo, "max": hi, "estimated": True})
+    if rates.get("priority") is not None and rates["priority"] > rates["standard"]:
+        pri = (min(PRINTIFY_PRIORITY_TRANSIT[0], lead[1][0]), min(PRINTIFY_PRIORITY_TRANSIT[1], lead[1][1])) if lead else None
+        lo, hi = dates(*pri) if pri else (None, None)
+        opts.append({"id": "priority", "label": "Priority", "price": rates["priority"], "min": lo, "max": hi, "estimated": True})
+    if not lead:
+        return opts, "Printify gives no delivery date for this order."
+    made = ("%.1f" % lead[0]).rstrip("0").rstrip(".")
+    basis = ("Printify gives no delivery date, so this is an estimate from its own numbers: about %s business "
+             "day%s to make it (its current average), then %d\u2013%d business days in the post%s." % (
+                 made, "" if made == "1" else "s", lead[1][0], lead[1][1],
+                 " (%d\u2013%d with Priority; making it takes just as long)" % pri if pri else ""))
+    if lead[2]:
+        basis += " Printify allows itself up to %d days to ship." % lead[2]
+    return opts, basis
+
+
+def _package(ch, its, opts, method, basis="", hint=""):
+    """One package of an order, as the cart, the approval and the receipt show it."""
+    chosen = next((o for o in opts if o["id"] == method), None) or {}
+    return {"key": ch, "vendor": _VENDOR_NAMES.get(ch, ch), "names": _pkg_names(its),
+            "units": sum(int(i.get("qty", 1)) for i in its), "options": opts,
+            "method": method, "method_label": chosen.get("label") or "Standard", "price": chosen.get("price"),
+            "min": chosen.get("min"), "max": chosen.get("max"), "estimated": bool(chosen.get("estimated")),
+            "basis": basis, "hint": hint}
+
+
+def _order_packages(packages):
+    """The packages as kept on an order (no option lists)."""
+    return [{k: p.get(k) for k in ("key", "vendor", "names", "units", "method", "method_label", "price",
+                                   "min", "max", "estimated", "basis")} for p in packages or []]
+
+
+def _print_package(print_lines, q):
+    """The cards + documents package (one Gelato shipment) from its quote."""
+    return {"key": "gelato", "vendor": "Gelato", "names": [l.get("title") or "" for l in print_lines],
+            "units": sum(int(l.get("qty") or 0) for l in print_lines),
+            "method": q.get("method_uid"), "method_label": q.get("method_label") or "Standard",
+            "price": q.get("shipping"), "min": _iso_day(q.get("delivery_min")), "max": _iso_day(q.get("delivery_max")),
+            "estimated": False, "basis": "Gelato's own dates, including printing time."}
+
+
+def _delivery_rows(order, placed=True):
+    """An order's packages as rows for the cart's result, the Approvals page and the
+    emails: [{"what", "speed", "when", "basis"}]."""
+    rows = []
+    for p in order.get("packages") or []:
+        names = [n for n in p.get("names") or [] if n]
+        rows.append({"what": ", ".join(names) or order.get("store", ""), "vendor": p.get("vendor") or "",
+                     "speed": p.get("method_label") or "Standard",
+                     "price": _money(p["price"]) if isinstance(p.get("price"), (int, float)) else "",
+                     "when": _arrival_text(p, order.get("quoted_on"), placed),
+                     "estimated": bool(p.get("estimated")), "basis": p.get("basis") or ""})
+    return rows
+
+
+def _arrival_text(pkg, quoted_on=None, placed=True):
+    """When a package arrives, in words. A request still waiting for approval keeps
+    the dates quoted on the day it was made: they move out the longer it waits."""
+    days = _days_text(pkg.get("min"), pkg.get("max"))
+    if not days:
+        return "No delivery date from %s" % (pkg.get("vendor") or "the vendor")
+    text = ("Estimated " if pkg.get("estimated") else "Arrives ") + days
+    if placed:
+        # placed on a later day than it was priced, and the vendor gave no new date
+        return text + (" as quoted on %s, before it was approved; it may arrive later" % _day_text(pkg["stale_since"])
+                       if pkg.get("stale_since") else "")
+    if not quoted_on or quoted_on == _today().isoformat():
+        return text + " if approved today"
+    return "%s if it had been approved on %s; approving later moves this out" % (text, _day_text(quoted_on))
+
+
+def _refresh_arrivals(order, gelato_reply=None):
+    """An order placed on a later day than it was priced (it waited for approval):
+    update each package's dates so the receipt doesn't quote the day it was
+    requested. Never fails an order: on any trouble the old dates stay, with the
+    day they were quoted."""
+    pkgs, today = order.get("packages") or [], _today().isoformat()
+    if not pkgs or order.get("quoted_on") in (None, today):
+        return
+    try:
+        groups = {}
+        for i in order.get("items") or []:
+            groups.setdefault(SWAG_BY_ID.get(i.get("id"), {}).get("fulfillment", "vendor"), []).append(i)
+        for p in pkgs:
+            new = None
+            if p["key"] == "gelato" and isinstance(gelato_reply, dict):
+                sh = gelato_reply.get("shipment") or {}
+                new = (_iso_day(sh.get("minDeliveryDate")), _iso_day(sh.get("maxDeliveryDate")))
+            elif p["key"] == "printful" and groups.get("printful") and config.PRINTFUL_MODE != "dry":
+                pf_items, rcpt = _printful_parts(order, groups["printful"])
+                o = next((o for o in _printful_speeds(pf_items, rcpt) if o["id"] == p.get("method")), None)
+                new = (o["min"], o["max"]) if o else None
+            elif p["key"] == "printify" and groups.get("printify"):
+                o = next((o for o in _printify_speeds(groups["printify"], {"standard": 0, "priority": 1})[0]
+                          if o["id"] == p.get("method")), None)
+                new = (o["min"], o["max"]) if o else None
+            if new and new[0]:
+                p["min"], p["max"] = new[0], new[1]
+            else:
+                p["stale_since"] = order.get("quoted_on")
+    except Exception:
+        app.logger.exception("could not refresh the delivery dates of %s", order.get("oid"))
+
+
 # ---------------- company card: the price shown is the vendors' WHOLE bill ----------------
 # Jayce 2026-12-10: "the price in the store is the ENTIRE price that will be reflected
 # on the accounting receipt". The first test order showed $42.07 for swag Printful
@@ -920,24 +1247,46 @@ def _personal_charge(ship, items):
 #               quote to this address
 #   emailed PO / Gelato swag -> catalog estimate
 # Dry mode (tests, local) asks no vendor and uses the catalog estimate.
-def _swag_quote(ship, items):
+def _swag_quote(ship, items, methods=None, strict=False, choice=True):
     """(quote, "") or (None, reason for the shopper). quote = {"items", "shipping",
-    "setup", "other", "tax", "total", "exact", "lines": [{"desc", "amount"}]}.
+    "setup", "other", "tax", "total", "exact", "lines": [{"desc", "amount", "kind"}],
+    "packages": [one per vendor shipment: its speed choices, the one in force, its
+    price and arrival], "ship_methods": {vendor: the speed in force}}.
+    methods = the speed picked per vendor ({"printful": "PRINTFUL_FAST", "printify":
+    "priority"}); a vendor left out ships Standard. strict (the checkout): a pick the
+    vendor no longer offers is refused with SHIP_GONE, never swapped for another speed
+    or price. choice=False (anniversary gifts): Standard only.
     Raises RuntimeError when the catalog no longer matches the vendor (e.g. Printful
     has no variant for an item): that needs a person, not a retry."""
+    methods = methods if (choice and isinstance(methods, dict)) else {}
     groups = {}
     for i in items:
         groups.setdefault(SWAG_BY_ID.get(i.get("id"), {}).get("fulfillment", "vendor"), []).append(i)
     tot = {"items": 0, "shipping": 0, "setup": 0, "other": 0, "tax": 0}      # cents
-    lines, exact = [], True
+    lines, exact, packages = [], True, []
     c = lambda x: int(round(_num(x) * 100))
     for ch in sorted(groups):
         its, name = groups[ch], _VENDOR_NAMES.get(ch, ch)
         goods = sum(c(i["price"]) * int(i["qty"]) for i in its)
         part = None
+        method = SHIP_DEFAULT.get(ch, "standard")
+        want = str(methods.get(ch) or method)
+        opts, basis, hint = [], "", ""
         if ch == "printful" and config.PRINTFUL_MODE != "dry" and config.PRINTFUL_API_KEY:
             pf_items, rcpt = _printful_parts({"_ship": ship}, its)          # RuntimeError: see above
-            st, res = printful.estimate_costs(pf_items, rcpt)
+            opts = _printful_speeds(pf_items, rcpt)
+            if want != method:
+                if any(o["id"] == want for o in opts):
+                    method = want
+                elif strict:
+                    return None, SHIP_GONE
+            basis = "Printful's own dates, including the time to make the items." if opts else \
+                "Printful couldn't give a delivery date just now."
+            if choice and len(opts) < 2:
+                hint = ("Printful offers Express on some items only, and only when every item in the package "
+                        "qualifies." if rcpt.get("phone") else
+                        "Add a phone number to see whether Express is offered: the carrier needs one.")
+            st, res = printful.estimate_costs(pf_items, rcpt, **({"shipping": method} if method != "STANDARD" else {}))
             k = ((res or {}).get("result") or {}).get("costs") if (st == 200 and isinstance(res, dict)) else None
             if not isinstance(k, dict) or _num(k.get("total"), None) is None:
                 app.logger.warning("Printful estimate failed: %s %s", st, str(res)[:300])
@@ -949,30 +1298,51 @@ def _swag_quote(ship, items):
             if part["other"] < 0:
                 part["items"], part["other"] = part["items"] + part["other"], 0
         elif ch == "printify" and config.PRINTIFY_MODE != "dry" and config.PRINTIFY_API_KEY:
-            shipd, why = printify.shipping_quote(_printify_lines(its), ship)
-            if shipd is None:
+            rates, why = printify.shipping_rates(_printify_lines(its), ship)
+            if not rates:
                 app.logger.warning("Printify shipping quote failed: %s", why)
                 return None, ("Printify couldn't price the shipping for the apparel right now, so nothing was "
                               "ordered. Please try again in a minute.")
+            opts, basis = _printify_speeds(its, rates)
+            if want != method:
+                if any(o["id"] == want for o in opts):
+                    method = want
+                elif strict:
+                    return None, SHIP_GONE
+            shipd = next(o["price"] for o in opts if o["id"] == method)
             part = {"items": goods, "shipping": c(shipd), "setup": 0, "other": 0, "tax": 0}
         else:
+            if strict and want != method:
+                return None, SHIP_GONE
             exact = False
             part = {"items": goods, "shipping": c(estimate_shipping(its)), "setup": 0, "other": 0, "tax": 0}
+            opts = [{"id": method, "label": "Standard", "price": part["shipping"] / 100.0,
+                     "min": None, "max": None, "estimated": True}]
+        if not choice:
+            opts = [o for o in opts if o["id"] == method]
+        if not any(o["id"] == method for o in opts):       # the vendor priced it but listed no speeds
+            opts = [{"id": method, "label": "Standard", "price": part["shipping"] / 100.0,
+                     "min": None, "max": None, "estimated": False}] + opts
+        pkg = _package(ch, its, opts, method, basis, hint)
+        pkg["price"] = part["shipping"] / 100.0             # what the vendor's own quote charges for it
+        packages.append(pkg)
         for key in tot:
             tot[key] += part[key]
         est = "" if (ch in ("printful", "printify") and exact) else ", estimated"
-        lines.append(("shipping", "Shipping (%s%s)" % (name, est), part["shipping"]))
+        speed = "" if method == SHIP_DEFAULT.get(ch, "standard") else ", " + pkg["method_label"]
+        lines.append(("shipping", "Shipping (%s%s%s)" % (name, speed, est), part["shipping"]))
         if part["setup"]:
             lines.append(("setup", "Embroidery setup (%s, one-time per design)" % name, part["setup"]))
         if part["other"]:
             lines.append(("other", "Other fees (%s)" % name, part["other"]))
         if part["tax"]:
             lines.append(("tax", "Sales tax (%s)" % name, part["tax"]))
-    out = [{"desc": "Items", "amount": tot["items"] / 100.0}]
+    out = [{"desc": "Items", "amount": tot["items"] / 100.0, "kind": "items"}]
     order = {"shipping": 0, "setup": 1, "other": 2, "tax": 3}
-    out += [{"desc": d, "amount": a / 100.0} for _k, d, a in sorted(lines, key=lambda x: order[x[0]])]
+    out += [{"desc": d, "amount": a / 100.0, "kind": k} for k, d, a in sorted(lines, key=lambda x: order[x[0]])]
     q = {k: round(v / 100.0, 2) for k, v in tot.items()}
-    q.update(total=round(sum(tot.values()) / 100.0, 2), exact=exact, lines=out)
+    q.update(total=round(sum(tot.values()) / 100.0, 2), exact=exact, lines=out, packages=packages,
+             ship_methods={p["key"]: p["method"] for p in packages})
     return q, ""
 
 
@@ -1216,7 +1586,9 @@ def _fulfill_swag(order):
     pid = None
     if groups["printify"]:
         lines = _printify_lines(groups["printify"])
-        st, res = printify.create_order(order["oid"], lines, order.get("_ship", {}))
+        speed = (order.get("ship_methods") or {}).get("printify")
+        st, res = printify.create_order(order["oid"], lines, order.get("_ship", {}),
+                                        **({"shipping": speed} if speed and speed != "standard" else {}))
         order["printify_result"] = {"status": st, "line_items": len(lines)}
         if not _vendor_ok(st, res):
             raise RuntimeError("Printify rejected the order (%s): %s"
@@ -1264,7 +1636,9 @@ def _fulfill_others(order, groups):
         pf_items, rcpt = _printful_parts(order, groups["printful"])
         if pf_items:
             # external_id = our order number, so a slow reply is looked up, never guessed
-            st, _res = printful.create_order(pf_items, rcpt, external_id=order["oid"])
+            speed = (order.get("ship_methods") or {}).get("printful")
+            st, _res = printful.create_order(pf_items, rcpt, external_id=order["oid"],
+                                             **({"shipping": speed} if speed and speed != "STANDARD" else {}))
             order["printful_result"] = {"status": st, "line_items": len(pf_items)}
             if isinstance(_res, dict) and _res.get("recovered"):
                 order["printful_result"]["recovered"] = _res.get("first_reply")
@@ -1499,8 +1873,7 @@ def _published():
 def _cat_tile(slug):
     """The designed banner for a category (gen_category_tiles.py), cache-busted by
     its file time so a rebuilt tile shows up without a hard refresh."""
-    p = os.path.join(config.ASSET_DIR, "tiles", "cat_%s.jpg" % slug)
-    return "/asset/tiles/cat_%s.jpg?v=%d" % (slug, int(os.path.getmtime(p))) if os.path.exists(p) else None
+    return tile_url("cat_%s.jpg" % slug)
 
 
 def _store_cats():
@@ -1716,19 +2089,26 @@ def quote_swag():
         return jsonify(ok=False, error=err), 400
     if (body.get("payment") or "personal") != "personal":
         # Company card / anniversary: what the vendors will bill MMS (see _swag_quote).
+        # ship_methods = the speed picked per package; one the vendor doesn't offer for
+        # this cart falls back to Standard HERE (a quote), and the reply says which is
+        # in force. The checkout never swaps: it refuses (SHIP_GONE).
+        gift = body.get("payment") == "anniversary"          # a gift ships Standard
         try:
-            q, why = _swag_quote(ship, swag_items)
+            q, why = _swag_quote(ship, swag_items, body.get("ship_methods"), choice=not gift)
         except RuntimeError as e:
             return jsonify(ok=False, error="%s. Please remove it from your cart." % e), 409
         if not q:
             return jsonify(ok=False, error=why), 502
         return jsonify(ok=True, total=q["total"], exact=q["exact"],
-                       parts=[{"label": l["desc"], "amount": l["amount"]} for l in q["lines"] if l["amount"]])
+                       parts=[{"label": l["desc"], "amount": l["amount"], "kind": l.get("kind")}
+                              for l in q["lines"] if l["amount"]],
+                       packages=q["packages"], ship_methods=q["ship_methods"])
     ch, why = _personal_charge(ship, swag_items)
     if not ch:
         return jsonify(ok=False, error=why), 502
     return jsonify(ok=True, total=ch["total"],
-                   parts=[{"label": lbl, "amount": ch[k]} for k, lbl in stripe_pay.CHARGE_PARTS if ch.get(k)])
+                   parts=[{"label": lbl, "amount": ch[k]} for k, lbl in stripe_pay.CHARGE_PARTS if ch.get(k)],
+                   packages=_personal_packages(ship, swag_items))
 
 
 CARD_FIELDS = ("name", "title", "email", "phone", "role", "territory")
@@ -1936,6 +2316,13 @@ def _price_items(raw):
         if by_col is not None and size not in (by_col.get(color) or []):
             return None, ("%s isn't available in %s / %s right now. Please pick another size or colour."
                           % (prod["name"], color, size))
+        # The logo on the line must be one this colour is offered with NOW. A cart saved
+        # under the other logo edition (the 75th-anniversary logos are sold in 2027 only)
+        # still shows the old logo's picture: ordering it with a different logo would
+        # break "what you saw is what gets made", so the line has to be added again.
+        if i.get("logo") and i.get("logo") != branding.item_valid_logo(prod, color, i.get("logo")):
+            return None, ("The logo choices for %s have changed since it was added to your cart. "
+                          "Please remove it and add it again from the store." % prod["name"])
         out.append({
             "type": "swag", "id": pid,
             "name": prod["name"],                       # catalog name
@@ -2031,7 +2418,10 @@ def checkout_all():
     swag_q = None
     if swag_items and payment in ("company", "anniversary"):
         try:
-            swag_q, why = _swag_quote(ship, swag_items)
+            # with the shipping speed picked per package; a pick the vendor no longer
+            # offers is refused (409), never swapped for another speed or price
+            swag_q, why = _swag_quote(ship, swag_items, body.get("ship_methods"), strict=True,
+                                      choice=(payment == "company"))
         except RuntimeError as e:
             # The vendor can't make an item the store offers: tell the team (the catalog
             # needs fixing) and the shopper. Nothing has been ordered yet.
@@ -2042,7 +2432,7 @@ def checkout_all():
             return jsonify(ok=False, error="%s. Nothing was ordered. Please remove it from your cart; "
                                            "the team has been told." % e), 502
         if not swag_q:
-            return jsonify(ok=False, error=why), 502
+            return jsonify(ok=False, error=why), (409 if why == SHIP_GONE else 502)
     # Settle the personal-card price BEFORE anything is placed, so a mixed cart
     # never orders the cards and then finds the swag can't be paid for.
     personal_charge = None
@@ -2101,10 +2491,12 @@ def checkout_all():
             order["quote"] = {k: v for k, v in q.items() if k != "options"}
             order["_total_usd"] = q["total"]
             order["ship_method_uid"] = q["method_uid"]
+            order["packages"] = [_print_package(print_lines, q)]
         if need:
             to_approve.append(order)
             results.append({"store": store, "order_id": oid, "status": "pending", "kind": "print",
-                            "approver": approver, "total": order["total"]})
+                            "approver": approver, "total": order["total"],
+                            "deliveries": _delivery_rows(order, placed=False)})
         else:
             st, res, gid = _place_print_lines(order)
             if not _vendor_ok(st, res):
@@ -2123,7 +2515,8 @@ def checkout_all():
             placed_now.append(order)
             results.append({"store": store, "order_id": oid, "status": "placed", "kind": "print",
                             "total": order["total"], "gelato_status": st,
-                            "delivery": (q.get("delivery_min"), q.get("delivery_max")) if q.get("ok") else None})
+                            "delivery": (q.get("delivery_min"), q.get("delivery_max")) if q.get("ok") else None,
+                            "deliveries": _delivery_rows(order)})
         oids.append(oid)
 
     # ---------- swag half ----------
@@ -2152,7 +2545,8 @@ def checkout_all():
             oids.append(oid)
         elif payment == "anniversary":
             a_order, r = _place_anniversary_swag(oid, u, units, lines, ctx, ship, nm, swag_items,
-                                                 goods, total_val, anniv)
+                                                 goods, total_val, anniv,
+                                                 packages=_order_packages((swag_q or {}).get("packages")))
             if a_order is None and not results:
                 # nothing else in this cart was placed: a plain error, nothing ordered
                 return jsonify(ok=False, error=r.get("note")), (409 if r["status"] == "error" else 502)
@@ -2167,6 +2561,9 @@ def checkout_all():
             order["items"] = swag_items
             order["_total_usd"] = total_val
             order["quote"] = swag_q
+            # the speed picked per vendor rides to that vendor's order (_fulfill_swag)
+            order["ship_methods"] = dict((swag_q or {}).get("ship_methods") or {})
+            order["packages"] = _order_packages((swag_q or {}).get("packages"))
             if need:
                 order["over_budget"] = (role == config.ROLE_FSE)
                 order["budget_left"] = remaining if role == config.ROLE_FSE else None
@@ -2176,7 +2573,8 @@ def checkout_all():
                     else "Swag on the company card needs your manager's approval."
                 results.append({"store": "Swag & Apparel", "order_id": oid, "status": "pending",
                                 "kind": "swag", "approver": approver,
-                                "total": order["total"], "note": msg})
+                                "total": order["total"], "note": msg,
+                                "deliveries": _delivery_rows(order, placed=False)})
             else:
                 try:
                     _fulfill_swag(order)
@@ -2206,7 +2604,8 @@ def checkout_all():
                     _log(order)
                     placed_now.append(order)
                     results.append({"store": "Swag & Apparel", "order_id": oid, "status": "placed",
-                                    "kind": "swag", "total": order["total"]})
+                                    "kind": "swag", "total": order["total"],
+                                    "deliveries": _delivery_rows(order)})
             oids.append(oid)
 
     # ONE approval email for everything that needs it, ONE receipt for everything placed.
@@ -2248,7 +2647,7 @@ def _anniv_for(u):
         return None
 
 
-def _place_anniversary_swag(oid, u, units, lines, ctx, ship, nm, items, goods, total_val, anniv):
+def _place_anniversary_swag(oid, u, units, lines, ctx, ship, nm, items, goods, total_val, anniv, packages=None):
     """Work-anniversary swag (Jayce 2026-11-20): company card, NO approval, never
     the FSE budget. The credit pays for the ITEMS and is taken atomically, so two
     orders can't spend the same dollars; MMS pays shipping + tax on top. The
@@ -2268,6 +2667,7 @@ def _place_anniversary_swag(oid, u, units, lines, ctx, ship, nm, items, goods, t
     order["_total_usd"] = total_val
     order["anniv"] = {"key": anniv["key"], "used": goods, "remaining": after,
                       "last_day_h": anniv["last_day_h"], "years": anniv["years"]}
+    order["packages"] = packages or []            # a gift ships Standard: no ship_methods
     try:
         _fulfill_swag(order)
     except Exception as e:
@@ -2283,7 +2683,7 @@ def _place_anniversary_swag(oid, u, units, lines, ctx, ship, nm, items, goods, t
     _settle_actual(order)          # MMS pays everything past the items: record the real bill
     _log(order)
     return order, {"store": store, "order_id": oid, "status": "placed", "kind": "swag",
-                   "total": order["total"], "paid": "anniversary",
+                   "total": order["total"], "paid": "anniversary", "deliveries": _delivery_rows(order),
                    "note": "Paid with your anniversary credit - %s left to spend by %s."
                            % (_money(after), anniv["last_day_h"])}
 
@@ -2318,6 +2718,7 @@ def _place_personal_swag(oid, u, units, lines, ctx, ship, nm, items, total_val, 
         order["items"] = items
         order["charge"] = charge
         order["_total_usd"] = charge["total"]
+        order["packages"] = _order_packages(_personal_packages(ship, items))
         success = (config.PUBLIC_BASE_URL + "/swag/pay/return?oid=" + oid
                    + "&session_id={CHECKOUT_SESSION_ID}")
         cancel = config.PUBLIC_BASE_URL + "/swag/pay/cancel?oid=" + oid
@@ -2366,13 +2767,14 @@ def _place_approved(o, decider=None):
     o["approver"] = d.get("email") or o.get("approver_pending", "approver")
     o["approver_name"] = d.get("name", "")
     o["decided_at"] = datetime.datetime.now().isoformat(timespec="seconds")
-    gstatus, gid, failed = "", "", None
+    gstatus, gid, failed, greply = "", "", None, None
     if o.get("print_lines"):                       # business cards / documents
         gstatus, res, gid = _place_print_lines(o)
         if not _vendor_ok(gstatus, res):
             failed = ("Gelato", (res or {}).get("error") if isinstance(res, dict) else res)
         else:
             o["gelato_order_id"] = gid
+            greply = res
     if o.get("items") and not failed:              # swag
         try:
             _fulfill_swag(o)
@@ -2386,6 +2788,7 @@ def _place_approved(o, decider=None):
         return False
     o["status"] = "placed"
     _settle_actual(o)                              # the receipt carries what the vendors billed
+    _refresh_arrivals(o, greply)                   # approved on a later day: today's delivery dates
     # Accrue the approved spend against the requester's SWAG budget only now that
     # the vendor has accepted it. Only FSEs have a budget; print never draws on it.
     if (o.get("payment") == "company" and o.get("_total_usd") and o.get("items")
@@ -2530,7 +2933,9 @@ def _request_view(key, entry, me):
             "ship": o0.get("ship_summary", ""), "total": _total_of(orders), "n_orders": len(orders),
             "orders": [{"store": o["store"], "oid": o["oid"], "vendor": _vendor_of(o), "status": o.get("status"),
                         "items": _web_items(o), "total": o.get("total", "-"),
-                        "costs": [(l.get("desc"), l.get("line")) for l in o.get("lines") or [] if l.get("qty") in ("", None)]}
+                        "costs": [(l.get("desc"), l.get("line")) for l in o.get("lines") or [] if l.get("qty") in ("", None)],
+                        "deliveries": _delivery_rows(o, placed=o.get("status") != "pending")
+                                      if o.get("status") in ("pending", "placed") else []}
                        for o in orders],
             "cards": cards, "approver": rec.get("approver_pending", ""), "can": _can_decide(me, rec),
             "pending": rec.get("status") == "pending", "status": status,
@@ -2874,6 +3279,10 @@ def _sample_messages():
         o["print_lines"] = [{"kind": "card", "emp": emp, "qty": 100, "title": "Business cards - Sample Employee"},
                             {"kind": "doc", "id": "doc2", "qty": 25, "title": "MMS IA-NE-IL LINE LIST (MMS)"}]
         o["_total_usd"] = 59.86
+        o["packages"] = [{"key": "gelato", "vendor": "Gelato", "names": [l["title"] for l in o["print_lines"]],
+                          "method_label": "Standard", "price": 11.76, "estimated": False,
+                          "min": _add_workdays(_today(), 6).isoformat(), "max": _add_workdays(_today(), 9).isoformat(),
+                          "basis": "Gelato's own dates, including printing time."}]
         return o
 
     def swag_order(status, payment="company", c=None, oid="SWAG"):
@@ -2885,6 +3294,10 @@ def _sample_messages():
                       c or ctx, ship, nm, status=status, total=_money(goods + shipv))
         o["items"] = [dict(i) for i in swag]
         o["_total_usd"] = round(goods + shipv, 2)
+        o["packages"] = [{"key": "printful", "vendor": "Printful", "names": _pkg_names(swag),
+                          "method_label": "Standard", "price": shipv, "estimated": False,
+                          "min": _add_workdays(_today(), 6).isoformat(), "max": _add_workdays(_today(), 8).isoformat(),
+                          "basis": "Printful's own dates, including the time to make the items."}]
         return o
 
     def approval():

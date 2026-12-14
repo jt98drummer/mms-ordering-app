@@ -86,10 +86,12 @@ def recover(external_id):
     return None
 
 
-def create_order(items, recipient, external_id=None):
+def create_order(items, recipient, external_id=None, shipping=None):
     """items: [{variant_id, quantity, files:[{url}]}]. Honors config.PRINTFUL_MODE.
     external_id = our order number: Printful keeps it on the order, so a slow or
-    lost reply can be checked instead of guessed (see recover())."""
+    lost reply can be checked instead of guessed (see recover()).
+    shipping = the id of one of shipping_rates()'s choices ("PRINTFUL_FAST" = Express);
+    left out, Printful uses STANDARD. An id it doesn't offer for this order is a 400."""
     mode = config.PRINTFUL_MODE
     if mode == "dry":
         return 0, {"mode": "dry", "note": "No Printful call made.", "items": items}
@@ -98,6 +100,8 @@ def create_order(items, recipient, external_id=None):
     payload = {"recipient": recipient, "items": items, "confirm": (mode == "live")}
     if external_id:
         payload["external_id"] = str(external_id)
+    if shipping:
+        payload["shipping"] = str(shipping)
     hdrs = _headers()
     sid = store_id()
     if sid:
@@ -119,11 +123,43 @@ def create_order(items, recipient, external_id=None):
                          "first_reply": {"status": st, "error": str((res or {}).get("error"))[:300]}}
     return st, res
 
-def estimate_costs(items, recipient):
+def shipping_rates(items, recipient):
+    """Printful's shipping choices for these items to this address. No order is
+    created. items: [{variant_id, quantity}]. Returns (status, response); each entry
+    of response["result"] has id (what an order's `shipping` takes), name, rate, and
+    minDeliveryDate / maxDeliveryDate, which INCLUDE the time to make the items.
+    Checked live 2026-12-14:
+      - Express (id PRINTFUL_FAST) is only listed when the recipient has a PHONE
+        number, and only when every item in the package qualifies (the Bella tees and
+        the Richardson 112 cap did; partner-made goods such as the can cooler did not).
+      - STANDARD_CARBON_OFFSET is STANDARD plus a few cents: same dates."""
+    if not config.PRINTFUL_API_KEY:
+        return 0, {"error": "no Printful key"}
+    hdrs = _headers()
+    sid = store_id()
+    if sid:
+        hdrs["X-PF-Store-Id"] = sid                 # this endpoint refuses a call without it
+    rc = {k: recipient.get(k) for k in ("address1", "city", "country_code", "state_code", "zip", "phone")
+          if recipient.get(k)}
+    body = {"recipient": rc, "currency": config.CURRENCY,
+            "items": [{"variant_id": i["variant_id"], "quantity": int(i.get("quantity", 1))} for i in items]}
+    try:
+        req = urllib.request.Request(API + "/shipping/rates", data=json.dumps(body).encode("utf-8"),
+                                     headers=hdrs, method="POST")
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return r.status, json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, {"error": e.read().decode("utf-8", "ignore")}
+    except Exception as e:
+        return 0, {"error": str(e)}
+
+
+def estimate_costs(items, recipient, shipping=None):
     """What Printful will charge MMS for exactly this order — items, shipping,
     one-time fees (e.g. embroidery digitization) and sales tax — WITHOUT
     creating an order. Same items/recipient shapes as create_order(), and the
-    same default shipping method, so the estimate matches the real charge.
+    same shipping method (STANDARD unless `shipping` names another of
+    shipping_rates()'s ids), so the estimate matches the real charge.
     Returns (status, response); the costs are in response["result"]["costs"]."""
     if not config.PRINTFUL_API_KEY:
         return 0, {"error": "no Printful key"}
@@ -132,8 +168,10 @@ def estimate_costs(items, recipient):
     if sid:
         hdrs["X-PF-Store-Id"] = sid
     try:
-        req = urllib.request.Request(API + "/orders/estimate-costs",
-                                     data=json.dumps({"recipient": recipient, "items": items}).encode("utf-8"),
+        body = {"recipient": recipient, "items": items}
+        if shipping:
+            body["shipping"] = str(shipping)
+        req = urllib.request.Request(API + "/orders/estimate-costs", data=json.dumps(body).encode("utf-8"),
                                      headers=hdrs, method="POST")
         with urllib.request.urlopen(req, timeout=40) as r:
             return r.status, json.loads(r.read().decode("utf-8"))

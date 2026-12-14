@@ -9,9 +9,15 @@ re-rendering products so the tile always reflects what's actually in the store.
 import os
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+import branding
+
 APP = os.path.dirname(os.path.abspath(__file__))
 PROD = os.path.join(APP, "assets", "products")
-TILES = os.path.join(APP, "assets", "tiles"); os.makedirs(TILES, exist_ok=True)
+# Tiles show products and the MMS logo, so each logo edition has its own set: the
+# standard ones in assets/tiles/, another edition's in assets/tiles/<edition>/ (the
+# store uses those while that edition is in force; see app.tile_url).
+ED = branding.EDITION
+TILES = os.path.join(APP, "assets", "tiles", *([] if ED == "standard" else [ED])); os.makedirs(TILES, exist_ok=True)
 FB = os.path.join(APP, "assets", "fonts", "LiberationSans-Bold.ttf")
 NAVY, GOLD = (30, 45, 59), (237, 205, 31)
 W, H = 1000, 500                      # 2:1, matches the .cap frame
@@ -31,7 +37,10 @@ def brand_logo():
     This is brand-guide file 4 ("MMS Icon Only, red, no text") used whole; only
     transparent margins are trimmed, never the artwork.
     """
-    im = Image.open(os.path.join(APP, "assets", "print", "mms_icon_red.png")).convert("RGBA")
+    # 75th edition: the anniversary logo's all-white version (the one made for dark
+    # backgrounds), whole and unaltered like the icon.
+    name = {"75th": "mms75_white.png"}.get(ED, "mms_icon_red.png")
+    im = Image.open(os.path.join(APP, "assets", "print", name)).convert("RGBA")
     return im.crop(im.split()[3].getbbox())
 
 
@@ -139,6 +148,10 @@ def build():
               ("ap10.png", 790, 162, 150, 4),    # cap
               ("ev4.png", 818, 336, 248, 0),     # insulated tumbler
               ("ev7.png", 926, 232, 204, 4)]     # hardcover journal
+    if ED != "standard":                         # this edition's pictures of the same products
+        import app as store
+        layout = [(store._asset_path(store.SWAG_BY_ID[fn[:-4]]["image"]), cx, cy, th, ang)
+                  for fn, cx, cy, th, ang in layout if store.SWAG_BY_ID.get(fn[:-4], {}).get("published")]
     for fn, cx, cy, th, ang in layout:
         p = os.path.join(PROD, fn)
         if os.path.exists(p):

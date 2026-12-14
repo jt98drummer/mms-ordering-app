@@ -10,6 +10,11 @@ and period rollover. Exits non-zero on any failure.
 import json, threading, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import app, budget, config
+# Offline: a test never asks a vendor for shipping speeds or production times (each test
+# that needs them puts its own stand-in in place).
+import printful as _pf_offline, printify as _py_offline              # noqa: E402
+_pf_offline.shipping_rates = lambda items, rcpt: (0, {"error": "offline test"})
+_py_offline.production_days = lambda bp, pp, fallback=None: fallback
 
 
 # --- expected-cost helpers: derive from the CATALOG so the suite stays valid
@@ -63,7 +68,10 @@ def order(items, payment="company"):
     return _swag(c.post("/api/checkout", json={"items": items, "context": CTX,
                                               "payment": payment, "ship": SHIP}).get_json())
 
-def line(id="ap3", price=16.0, qty=1, color="Navy", size="L", logo="white"):
+def line(id="ap3", price=16.0, qty=1, color="Navy", size="L", logo=""):
+    # "" = the logo the store offers for this colour today (standard or 75th edition)
+    if logo == "":
+        logo = app.branding.item_logo_options(app.SWAG_BY_ID[id], color)[0] if id in app.SWAG_BY_ID else "white"
     return {"type": "swag", "id": id, "name": "Tee", "price": price, "qty": qty,
             "color": color, "size": size, "logo": logo}
 
@@ -197,7 +205,7 @@ print("\n=== MIXED VENDORS: EACH VENDOR'S PACKAGE PAYS ITS OWN SHIPPING ===")
 budget._save({})
 as_user("mix@mms.com", "fse")
 cooler = dict(line(id="ev2", qty=2, color=_CAT["ev2"]["colors"][0], size=_CAT["ev2"]["sizes"][0], logo=None))
-polo = dict(line(id="cs418", qty=1, color="Dark Navy", size="M", logo="icon_red"))
+polo = dict(line(id="cs418", qty=1, color="Dark Navy", size="M"))
 want = round(expected("ev2", 2, _CAT["ev2"]["sizes"][0]) + expected("cs418", 1, "M"), 2)
 j = order([cooler, polo])
 check("Printful + Printify cart -> both first-item shipping rates (budget charged the sum)",

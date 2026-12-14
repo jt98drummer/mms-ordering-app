@@ -38,6 +38,10 @@
 .ap-costs{margin:6px 0 0 90px;font-size:13.5px}
 .ap-costs .ap-cr{display:flex;justify-content:space-between;gap:14px;padding:3px 0;color:var(--ink-2)}
 .ap-costs .ap-cr.t{border-top:1px solid var(--line);margin-top:6px;padding-top:8px;font-weight:800;color:var(--navy);font-size:15px}
+.ap-ship{margin:10px 0 0 90px;font-size:13px;color:var(--ink-2);line-height:1.5}
+.ap-ship .ap-sr{background:var(--navy-50);border-radius:var(--r-sm);padding:8px 11px;margin-top:6px}
+.ap-ship .sp{font-weight:800;color:var(--navy)}
+.ap-ship small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
 .ap-cards{display:flex;gap:14px;flex-wrap:wrap;margin:4px 0 14px}
 .ap-cards figure{margin:0;flex:1 1 240px;max-width:330px}
 .ap-cards img{width:100%;border-radius:6px;box-shadow:var(--sh-2);border:1px solid var(--line)}
@@ -85,6 +89,7 @@
   .ap-top,.ap-body,.ap-decide{padding-left:16px;padding-right:16px}
   .ap-facts{grid-template-columns:1fr}.ap-facts dt{margin-top:6px}
   .ap-costs{margin-left:0}
+  .ap-ship{margin-left:0}
   .ap-hist-h{display:none}
   .ap-hrow>summary{grid-template-columns:1fr auto;gap:4px 12px}
   .ap-hrow>summary .what{grid-column:1/-1}
@@ -125,6 +130,15 @@
         {% for d, a in o.costs %}<div class="ap-cr"><span>{{ d }}</span><span>{{ a }}</span></div>{% endfor %}
         <div class="ap-cr t"><span>Order total</span><span>{{ o.total }}</span></div>
       </div>
+      {% if o.deliveries %}
+      <div class="ap-ship">
+        {% for d in o.deliveries %}
+        <div class="ap-sr"><b>{{ d.vendor }} package</b> &middot; {{ d.what }}<br>
+          <span class="sp">{{ d.speed }} shipping{% if d.price %} ({{ d.price }}){% endif %}</span> &middot; {{ d.when }}
+          {% if d.estimated and d.basis %}<small>{{ d.basis }}</small>{% endif %}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
     {% endfor %}
     {% if v.cards %}

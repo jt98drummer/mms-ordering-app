@@ -46,6 +46,17 @@ GELATO_MODE    = _get("GELATO_MODE", "dry").lower()   # dry | draft | live
 
 PUBLIC_BASE_URL = _get("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
+# --- Logo edition (Jayce 2026-12-14): the 75th-anniversary logo for 2027 only ---
+# Business cards, apparel and swag carry the "MMS 75 YEARS" logo through
+# LOGO_EDITION_UNTIL, then go back to the standard MMS logos by themselves.
+#   auto     -> "75th" up to and including LOGO_EDITION_UNTIL, "standard" after it
+#   75th     -> always the anniversary logos
+#   standard -> always the normal MMS logos
+# Both sets of print files, previews and Printify products stay in the repo side by
+# side (branding.EDITIONS), so switching is this one setting. Documents never change.
+LOGO_EDITION       = _get("LOGO_EDITION", "auto").strip().lower()
+LOGO_EDITION_UNTIL = _get("LOGO_EDITION_UNTIL", "2027-12-31").strip()
+
 CARD_PRODUCT_UID  = _get("CARD_PRODUCT_UID",  "cards_pf_bx_pt_350-gsm-coated-silk_cl_4-4_hor")
 FLYER_PRODUCT_UID = _get("FLYER_PRODUCT_UID", "cards_pf_lt_pt_250-gsm-coated-silk_cl_4-4_ver")
 

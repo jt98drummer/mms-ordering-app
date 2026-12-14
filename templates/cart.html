@@ -21,6 +21,9 @@ const DOC_MAX={{ caps.doc_max }};
 // purpose = the company card. Cards and documents are always a company order of their own.
 const PURPOSES={{ purposes|tojson }}, PERSONAL_USE={{ personal_use|tojson }};
 let pm='company', purpose='', ack=false, printQ=null, qTmr=null, shipSel=null, swagQ=null, swagQErr='', sqSeq=0;
+// The shipping speed picked for each swag package ({printful:'PRINTFUL_FAST', printify:'priority'});
+// a package not named ships Standard. The server says which speeds each package really has.
+let swagShipSel={};
 function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 function money(n){ return '$'+(Number(n)||0).toFixed(2); }
@@ -101,6 +104,7 @@ function draw(){
       sec('Swag &amp; apparel','Made to order with the MMS logo', swagIdx)+
     '</div>'+
     '<div class="summary"><h3>Checkout</h3>'+
+      '<div id="pkgNote"></div>'+
       (swagIdx.length? '<div id="swagSum"></div>' : '')+
       (hasPrint? '<div id="printQuote"><div class="sumrow"><span>Printing + shipping</span><span class="sub">enter address below</span></div></div>' : '')+
       '<div id="grandTot"></div>'+
@@ -120,7 +124,8 @@ function draw(){
       '<div class="fineprint" style="margin-top:8px" id="footNote">'+footNote()+'</div>'+
     '</div></div>';
   formPut(keep);
-  ['s_a1','s_a2','s_ct','s_st','s_zp'].forEach(id=>{ const e=document.getElementById(id); if(e) e.addEventListener('input', quoteSoon); });
+  // the phone counts too: Printful only offers Express when the recipient has one
+  ['s_a1','s_a2','s_ct','s_st','s_zp','s_ph'].forEach(id=>{ const e=document.getElementById(id); if(e) e.addEventListener('input', quoteSoon); });
   drawSwagSum(); quoteSoon(); drawTotal();
 }
 
@@ -153,8 +158,35 @@ function annivWarn(){
 
 // The swag quote in hand, if it is for the payment now chosen (switching payment
 // asks again; until then the other payment's figures must not show).
-function payKind(){ return pm==='personal'? 'personal' : 'company'; }
-function sq(){ return (swagQ && swagQ.pm===payKind())? swagQ : null; }
+function payKind(){ return pm; }
+function sq(){ return (swagQ && swagQ.pm===pm)? swagQ : null; }
+// One package of the order (each vendor ships its own): what's in it, the shipping
+// speeds that vendor offers for it with each one's arrival, and the one in force.
+// choose = the speed can be picked here (company card); price = show what each costs.
+function pkgHTML(p, choose, price){
+  const opts=p.options||[], many=choose && opts.length>1;
+  const rows=opts.map(o=>{
+    const sel=o.id===p.method;
+    const when=o.min? (o.estimated?'Estimated ':'Arrives ')+fmtRange(o.min,o.max) : 'No delivery date from '+p.vendor;
+    return '<label class="shipopt'+(sel?' sel':'')+(many?'':' one')+'">'+
+      (many? '<input type="radio" name="shipm_'+esc(p.key)+'" value="'+esc(o.id)+'"'+(sel?' checked':'')+
+             ' onchange="pickSwagShip(\''+esc(p.key)+'\',this.value)">' : '')+
+      '<span class="so-main"><span class="so-t">'+esc(o.label)+' shipping</span><span class="so-d">'+esc(when)+'</span></span>'+
+      '<span class="so-p">'+(price? money(o.price) : '')+'</span></label>';
+  }).join('');
+  const note=[p.basis,p.hint].filter(Boolean).join(' ');
+  return '<div class="shipopts" role="radiogroup" aria-label="Shipping for the '+esc(p.vendor)+' package">'+
+    '<div class="lbl">Package from '+esc(p.vendor)+'</div>'+
+    '<div class="so-what">'+esc((p.names||[]).join(', '))+'</div>'+rows+
+    (note? '<div class="fineprint" style="margin:6px 0 0">'+esc(note)+'</div>' : '')+'</div>';
+}
+function pkgsHTML(choose, price){ const q=sq(); return (q && q.packages)? q.packages.map(p=>pkgHTML(p,choose,price)).join('') : ''; }
+function pickSwagShip(pk,id){
+  swagShipSel[pk]=id;
+  const q=sq(), p=q && (q.packages||[]).find(x=>x.key===pk);
+  if(p) p.method=id;                       // show the pick at once; the price follows
+  runSwagQuote(true);
+}
 // Swag summary. Company card: what the VENDORS bill MMS for it (their own quote:
 // items, shipping, setup fees, sales tax) - the same total the receipt shows.
 // Own card: the EXACT amount their card pays - the vendor's charge for this order
@@ -166,13 +198,19 @@ function drawSwagSum(){
     el.innerHTML='<div class="sumrow"><span>Swag items</span><span>'+money(swagGoods())+'</span></div>'+
       '<div class="sumrow"><span>Anniversary credit</span><span>&minus;'+money(Math.min(swagGoods(),ANNIV.remaining))+'</span></div>'+
       '<div class="sumrow"><span>Shipping &amp; tax</span><span>paid by MMS</span></div>'+
-      (left>=-1e-9? '<div class="fineprint" style="margin:0 0 4px">'+money(left)+' of your credit left after this order &middot; use by '+esc(ANNIV.last_day_h)+'</div>' : '');
+      (left>=-1e-9? '<div class="fineprint" style="margin:0 0 4px">'+money(left)+' of your credit left after this order &middot; use by '+esc(ANNIV.last_day_h)+'</div>' : '')+
+      pkgsHTML(false,false);
     return;
   }
   if(pm!=='personal'){
-    const q=sq();
+    const q=sq(), row=p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>';
+    // Items, then each package with its shipping speeds (the one picked is that package's
+    // shipping charge), then the fees and tax.
+    const has=q && q.packages && q.packages.length;
     el.innerHTML='<div class="lbl" style="font-size:12px;font-weight:800;color:var(--navy);margin:2px 0 4px">Swag</div>'+
-      (q? q.parts.map(p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>').join('')+
+      (q? (has? q.parts.filter(p=>p.kind==='items').map(row).join('')+pkgsHTML(true,true)+
+                 q.parts.filter(p=>p.kind!=='items' && p.kind!=='shipping').map(row).join('')
+               : q.parts.map(row).join(''))+
           (q.exact? '' : '<div class="fineprint" style="margin:0 0 4px">Estimated: the vendors are in test mode here.</div>')
         : '<div class="sumrow"><span>Items</span><span>'+money(swagGoods())+'</span></div>'+
           '<div class="sumrow"><span>Shipping, fees &amp; tax</span><span class="sub">'+esc(swagQErr||'getting exact price…')+'</span></div>');
@@ -183,21 +221,28 @@ function drawSwagSum(){
     return;
   }
   el.innerHTML='<div class="lbl" style="font-size:12px;font-weight:800;color:var(--navy);margin:2px 0 4px">Swag: paid with your card</div>'+
-    sq().parts.map(p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>').join('');
+    sq().parts.map(p=>'<div class="sumrow"><span>'+esc(p.label)+'</span><span>'+money(p.amount)+'</span></div>').join('')+
+    pkgsHTML(false,false);
 }
-async function runSwagQuote(){
-  if(pm==='anniversary' || !groups().swag.length) return;
-  const s=shipObj(), my=++sqSeq, kind=payKind();     // only the latest request may draw
-  swagQ=null;
-  if(!s.addressLine1||!s.city||!s.postCode){ swagQErr='enter address below'; drawSwagSum(); drawTotal(); return; }
+// keep = a shipping speed was just picked: the packages stay on screen (marked stale)
+// while the vendors price the pick, instead of the whole summary blanking.
+async function runSwagQuote(keep){
+  if(!groups().swag.length) return;
+  const s=shipObj(), my=++sqSeq, kind=pm;            // only the latest request may draw
+  if(keep===true && sq()) swagQ.stale=true; else swagQ=null;
+  if(!s.addressLine1||!s.city||!s.postCode){ swagQ=null; swagQErr='enter address below'; drawSwagSum(); drawTotal(); return; }
   swagQErr=''; drawSwagSum(); drawTotal();
   try{
     const r=await fetch('/api/quote/swag',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({items:cartGet().filter(i=>i.type==='swag'),ship:s,payment:kind})});
+      body:JSON.stringify({items:cartGet().filter(i=>i.type==='swag'),ship:s,payment:kind,
+                           ship_methods:kind==='company'? swagShipSel : null})});
     const j=await r.json();
     if(my!==sqSeq) return;
-    if(j.ok){ swagQ=Object.assign(j,{pm:kind}); } else { swagQErr=j.error||'unavailable'; }
-  }catch(e){ if(my!==sqSeq) return; swagQErr='unavailable'; }
+    if(j.ok){
+      swagQ=Object.assign(j,{pm:kind});
+      if(kind==='company') swagShipSel=j.ship_methods||{};   // the speeds really in force
+    } else { swagQ=null; swagQErr=j.error||'unavailable'; }
+  }catch(e){ if(my!==sqSeq) return; swagQ=null; swagQErr='unavailable'; }
   drawSwagSum(); drawTotal(); refreshPay();
 }
 // The payment box's budget message depends on the swag total, which arrives with the quote.
@@ -205,7 +250,18 @@ function refreshPay(){ const b=document.getElementById('payBox'); if(b) b.innerH
 
 // Order total = swag (the vendors' quote) + print (live Gelato quote incl. the
 // shipping speed picked). Shown only once every part of the order is priced.
+// "Arrives in N separate packages": each vendor ships its own. Shown once the
+// number is known (the swag quote says how many packages the swag is).
+function drawPkgNote(){
+  const el=document.getElementById('pkgNote'); if(!el) return;
+  const g=ogroups(), hasPrint=g.card.length||g.doc.length;
+  let n=hasPrint?1:0;
+  if(g.swag.length){ if(!sq() || !sq().packages){ el.innerHTML=''; return; } n+=sq().packages.length; }
+  el.innerHTML = n>1? '<div class="pkgnote"><b>Your order arrives in '+n+' separate packages.</b> Each is made and shipped '+
+    'by a different vendor, so each has its own shipping speed, tracking number and arrival date below.</div>' : '';
+}
 function drawTotal(){
+  drawPkgNote();
   const el=document.getElementById('grandTot'); if(!el) return;
   const g=ogroups(), hasPrint=g.card.length||g.doc.length;
   if(pm==='anniversary'){
@@ -220,6 +276,8 @@ function drawTotal(){
   }
   if(hasPrint && !printQ){ el.innerHTML=''; return; }
   if(g.swag.length && !sq()){ el.innerHTML=''; return; }
+  if(g.swag.length && sq().stale){
+    el.innerHTML='<div class="sumrow tot"><span>Order total</span><span class="sub" style="font-size:13px;font-weight:600">updating…</span></div>'; return; }
   const t=(g.swag.length? sq().total : 0) + (printQ? printQ.items+printQ.shipping : 0);
   el.innerHTML='<div class="sumrow tot"><span>Order total</span><span>'+money(t)+'</span></div>'+
     '<div class="fineprint taxnote">What the vendors bill MMS: shipping and every fee included, and sales tax wherever '+
@@ -343,13 +401,13 @@ async function runQuote(){
     const opts=j.options||[];
     box.innerHTML='<div class="sumrow"><span>Printing (cards + documents)</span><span>'+money(j.items)+'</span></div>'+
       '<div class="shipopts" role="radiogroup" aria-label="Shipping speed for cards and documents">'+
-      '<div class="lbl">Shipping for cards &amp; documents</div>'+
+      '<div class="lbl">Package from Gelato</div><div class="so-what">Business cards &amp; documents, printed and shipped together</div>'+
       opts.map(o=>'<label class="shipopt'+(o.uid===shipSel?' sel':'')+'" data-uid="'+esc(o.uid)+'">'+
         '<input type="radio" name="shipm" value="'+esc(o.uid)+'"'+(o.uid===shipSel?' checked':'')+' onchange="pickShip(this.value)">'+
-        '<span class="so-main"><span class="so-t">'+esc(o.label)+'</span>'+
+        '<span class="so-main"><span class="so-t">'+esc(o.label)+' shipping</span>'+
         '<span class="so-d">'+(o.delivery_min?'Arrives '+fmtRange(o.delivery_min,o.delivery_max)+' &middot; ':'')+esc(o.carrier)+'</span></span>'+
         '<span class="so-p">'+money(o.price)+'</span></label>').join('')+
-      '<div class="fineprint" style="margin:6px 0 0">Delivery dates include printing time.</div></div>';
+      '<div class="fineprint" style="margin:6px 0 0">Gelato\'s own dates, including printing time.</div></div>';
   }catch(e){ printQ=null; }
   drawTotal();
 }
@@ -367,11 +425,13 @@ async function checkout(){
   const ship=shipObj();
   if(!ship.addressLine1||!ship.city){ modal('Add a shipping address','Please fill in at least address line 1 and city.'); return; }
   const items=orderItems(), og=split(items), held=heldPrint();
+  if(og.swag.length && swagQ && swagQ.stale){ modal('One moment','The price for the shipping you picked is still loading.'); return; }
   const btn=document.getElementById('placeBtn'); btn.textContent='Placing order...';
   try{
     const r=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({items:items,context:ctx,payment:og.swag.length?pm:'company',ack_not_reimbursable:ack,ship,
-                           ship_method:(og.card.length||og.doc.length)?shipSel:null})});
+                           ship_method:(og.card.length||og.doc.length)?shipSel:null,
+                           ship_methods:(og.swag.length && pm==='company')? swagShipSel : null})});
     const j=await r.json();
     if(j.ok && j.checkout_url){ window.location.href=j.checkout_url; return; }
     if(j.ok){
@@ -383,7 +443,9 @@ async function checkout(){
                     : '<b>'+esc(o.status)+'</b>';
         msg+='<div style="margin:6px 0"><b>'+esc(o.store)+'</b>: '+badge+'<br>'+
              '<span style="color:#6b7884;font-size:12.5px">'+esc(o.order_id)+(o.total?' · '+esc(o.total):'')+
-             (o.approver?' · approver: '+esc(o.approver):'')+(o.note?'<br>'+esc(o.note):'')+'</span></div>';
+             (o.approver?' · approver: '+esc(o.approver):'')+(o.note?'<br>'+esc(o.note):'')+
+             (o.deliveries||[]).map(d=>'<br>'+esc(d.vendor)+' package &middot; '+esc(d.speed)+' shipping &middot; '+esc(d.when)).join('')+
+             '</span></div>';
       });
       // keep anything that did NOT go through, and anything that wasn't in this order
       const keep=new Set(j.failed_kinds||[]);
@@ -394,10 +456,10 @@ async function checkout(){
       modal(failed? 'Part of your order did not go through'
             : j.any_pending? (j.any_placed?'Partly placed, partly sent for approval':'Sent for approval') : 'Order placed!',
             msg+(j.live?'':'<br><i>(Test mode. Nothing was made or charged.)</i>'));
-      printQ=null; pm='company'; purpose=''; ack=false; draw();
+      printQ=null; swagQ=null; swagShipSel={}; pm='company'; purpose=''; ack=false; draw();
     } else {
       modal('Could not place order', esc(j.error||'Something went wrong.'));
-      if(r.status===409){ shipSel=null; runQuote(); }
+      if(r.status===409){ shipSel=null; swagShipSel={}; runQuote(); runSwagQuote(); }
     }
   }catch(e){ modal('Error', String(e)); }
   const b=document.getElementById('placeBtn'); if(b) b.textContent=btnLabel();

@@ -7,7 +7,10 @@ import card_render
 
 APP = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(APP, "assets")
-TILES = os.path.join(ASSETS, "tiles"); os.makedirs(TILES, exist_ok=True)
+import branding
+# each logo edition has its own tiles (see gen_swag_tile.py): the card tile shows the card's logo
+TILES = os.path.join(ASSETS, "tiles", *([] if branding.EDITION == "standard" else [branding.EDITION]))
+os.makedirs(TILES, exist_ok=True)
 THUMBS = os.path.join(APP, "static", "thumbs")
 FB = os.path.join(ASSETS, "fonts", "LiberationSans-Bold.ttf")
 NAVY=(30,45,59); RED=(200,16,46); GOLD=(237,205,31)
@@ -113,4 +116,5 @@ if __name__ == "__main__":
     for name in want:
         {"cards": tile_cards, "docs": tile_docs, "swag": tile_swag}[name]()
     for t in ["cards.jpg","documents.jpg","swag.jpg"]:
-        print(t, Image.open(os.path.join(TILES,t)).size)
+        if os.path.exists(os.path.join(TILES,t)):
+            print(t, Image.open(os.path.join(TILES,t)).size)

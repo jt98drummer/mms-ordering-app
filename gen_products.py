@@ -58,6 +58,21 @@ _load_env(os.path.join(APP, ".env"))
 
 import branding                 # imported AFTER .env so config reads the real values
 
+# Which logo edition this run builds (LOGO_EDITION=standard|75th; default = the one
+# in force today). The standard edition lives in the item itself; any other edition's
+# differences go under item["editions"][<name>], so the two never overwrite each other.
+ED = branding.EDITION
+_MOCKUP_URLS = {}
+if os.environ.get("MOCKUP_LOGO_URLS"):          # JSON {"<key>" | "rot/<key>": {"url": ...}}
+    _MOCKUP_URLS = {k: v["url"] for k, v in json.load(open(os.environ["MOCKUP_LOGO_URLS"])).items()}
+
+
+def mockup_logo_url(key, rot):
+    """Public address Printful fetches the logo from while it renders a mockup."""
+    name = ("rot/" if rot else "") + key
+    return _MOCKUP_URLS.get(name) or (MOCKUP_LOGO_BASE.rstrip("/") + "/assets/print/" +
+                                      ("rot/" if rot else "") + branding.LOGOS[key]["file"])
+
 FINAL = 820                     # output px (square)
 SS = 2                          # supersample factor
 W = FINAL * SS                  # working canvas px
@@ -361,13 +376,28 @@ def load_catalog():
     return json.load(open(CATALOG, encoding="utf-8"))
 
 
+def save_catalog(items):
+    """Write the catalog the way it is stored (same line endings, same ending), so
+    a rebuild shows up in git as the lines that really changed."""
+    old = open(CATALOG, "rb").read() if os.path.exists(CATALOG) else b""
+    text = json.dumps(items, indent=2, ensure_ascii=False)
+    if old.endswith(b"\n"):
+        text += "\n"
+    if b"\r\n" in old:
+        text = text.replace("\n", "\r\n")
+    with open(CATALOG, "wb") as f:
+        f.write(text.encode("utf-8"))
+
+
 def update_catalog(items):
+    n = 0
     for it in items:
-        it["image"] = "/asset/products/%s.png" % it["id"]
-    with open(CATALOG, "w", encoding="utf-8") as f:
-        json.dump(items, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    print("catalog: wrote image field for %d items" % len(items))
+        cur = it.get("image") or ""
+        if cur and os.path.exists(os.path.join(APP, "assets", cur.replace("/asset/", "", 1))):
+            continue                              # e.g. a Printify item's .jpg hero: leave it
+        it["image"] = "/asset/products/%s.png" % it["id"]; n += 1
+    save_catalog(items)
+    print("catalog: saved (%d image field(s) set)" % n)
 
 
 # ---------------- builders ----------------
@@ -466,7 +496,9 @@ def build_variants(items, only_ids=None):
     targets = [it for it in items if it.get("published")
                and (only_ids is None or it["id"] in only_ids)]
     made = 0
-    for it in targets:
+    print("variants: logo edition = %s" % ED)
+    for raw_it in targets:
+        it = dict(branding.for_edition(raw_it, ED), published=True)
         iid = it["id"]; colors = it.get("colors", [])
         cv = {}                                   # display colour -> (product_id, variant_id)
         if it.get("fulfillment") == "printful":
@@ -497,10 +529,20 @@ def build_variants(items, only_ids=None):
             # SAME spec the real order uses — see printful_mockups.print_spec.
             placement, position = pm.print_spec(pid, vids[0], prefer_chest=emb,
                                                 style=(it.get('printful') or {}).get('print_style'),
-                                            fill=(it.get('printful') or {}).get('print_fill'))
+                                                fill=(it.get('printful') or {}).get('print_fill'),
+                                                aspect=branding.aspect(lk))
+            frozen = (it.get("printful") or {}).get("print_position")
+            if it.get("fulfillment") == "printful" and frozen and position != frozen:
+                # The ORDER prints the frozen position: a preview drawn with any other
+                # one would not be what gets printed. Run `printspec` first.
+                print("    SKIPPED: the catalog's print position differs from Printful's "
+                      "(run `gen_products.py printspec`)\n      catalog  %s\n      printful %s" % (frozen, position))
+                continue
             rot = (it.get("printful") or {}).get("logo_rotate")
-            logo_url = (MOCKUP_LOGO_BASE.rstrip("/") + "/assets/print/" +
-                        ("rot/" if rot else "") + branding.LOGOS[lk]["file"])
+            logo_url = mockup_logo_url(lk, rot)
+            if os.environ.get("ONLY_MISSING") and all(
+                    os.path.exists(os.path.join(VARDIR, "%s__%s__%s.png" % (iid, slug(c), lk))) for c, _v in colvids):
+                continue
             print("  %s: product %s logo %s placement %s vids %s ..." % (iid, pid, lk, placement, vids))
             urlmap, info = pm.generate_multi(pid, vids, placement, logo_url, position=position)
             if not urlmap:
@@ -512,7 +554,9 @@ def build_variants(items, only_ids=None):
                 dest = os.path.join(VARDIR, "%s__%s__%s.png" % (iid, slug(col), lk))
                 pm.download(u, dest); flatten_file(dest); made += 1
             time.sleep(3)                         # pace create-task calls
-        if colors:                                # hero = default colour x default logo
+        if colors and ED == "standard":           # hero = default colour x default logo
+            # (other editions have no hero file: the app shows that edition's own
+            #  default colour x logo preview, see app.py)
             dc = colors[0]; dl = branding.item_logo_options(it, dc)[0]
             src = os.path.join(VARDIR, "%s__%s__%s.png" % (iid, slug(dc), dl))
             if os.path.exists(src):
@@ -594,6 +638,7 @@ def build_printspec(items):
         print("printspec: PRINTFUL_API_KEY not set — skipped."); return
     config.PRINTFUL_STORE_ID = config.PRINTFUL_STORE_ID or printful.store_id()
     n = 0
+    print("printspec: logo edition = %s" % ED)
     for it in items:
         if it.get("fulfillment") != "printful":
             continue
@@ -601,6 +646,8 @@ def build_printspec(items):
         pid = pf.get("product_id")
         if not pid:
             continue
+        if ED != "standard" and not it.get("published"):
+            continue                               # other editions are built for what's sold
         col = (it.get("colors") or ["Navy"])[0]
         real = (pf.get("color_map") or {}).get(col, col)
         size = None if not it.get("sizes") else it["sizes"][len(it["sizes"]) // 2]
@@ -613,9 +660,22 @@ def build_printspec(items):
         prefer = it.get("decoration") == "embroidery" and it.get("category") != "Headwear"
         placement, position = pm.print_spec(pid, vid, prefer_chest=prefer,
                                             style=pf.get("print_style"),
-                                            fill=pf.get("print_fill"))
+                                            fill=pf.get("print_fill"),
+                                            aspect=branding.ASPECTS[ED])
         if not placement or not position:
             print("  %s: no spec — skipped" % it["id"]); continue
+        if ED != "standard":
+            # Same product, same placement; only the box differs (the artwork is a
+            # different shape). Nothing of the standard edition is touched.
+            if pf.get("print_placement") and placement != pf["print_placement"]:
+                print("  %s: placement %s != the standard edition's %s — skipped" % (
+                    it["id"], placement, pf["print_placement"])); continue
+            it.setdefault("editions", {}).setdefault(ED, {}).setdefault("printful", {})["print_position"] = position
+            n += 1
+            print("  %s: %s  w=%s h=%s top=%s left=%s (area %sx%s)" % (
+                it["id"], placement, position["width"], position["height"],
+                position["top"], position["left"], position["area_width"], position["area_height"]))
+            continue
         pf["print_placement"] = placement
         pf["print_position"] = position
         if it.get("decoration") == "embroidery":

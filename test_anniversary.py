@@ -25,6 +25,11 @@ os.environ.setdefault("GELATO_MODE", "dry")
 os.environ.setdefault("PRINTFUL_MODE", "dry")
 
 import app, anniversary, budget, config, gelato, printful         # noqa: E402
+# Offline: a test never asks a vendor for shipping speeds or production times (each test
+# that needs them puts its own stand-in in place).
+import printful as _pf_offline, printify as _py_offline              # noqa: E402
+_pf_offline.shipping_rates = lambda items, rcpt: (0, {"error": "offline test"})
+_py_offline.production_days = lambda bp, pp, fallback=None: fallback
 
 D = datetime.date
 c = app.app.test_client()
@@ -81,7 +86,9 @@ anniversary.graph.send_mail = _fake_mail
 SHIP = {"firstName": "J", "lastName": "T", "addressLine1": "1501 42nd St", "city": "West Des Moines",
         "state": "IA", "postCode": "50266", "country": "US", "email": "j@x.com", "phone": "5155551234"}
 CTX = {"purpose": "Sales \u2013 Customer visit / gift", "recipient": "", "justification": "work anniversary"}
-TEE = {"type": "swag", "id": "ap3", "color": "Navy", "size": "L", "qty": 1, "logo": "white"}
+# the logo the store offers for this colour today (standard or 75th-anniversary edition)
+TEE = {"type": "swag", "id": "ap3", "color": "Navy", "size": "L", "qty": 1,
+       "logo": app.branding.item_logo_options(app.SWAG_BY_ID["ap3"], "Navy")[0]}
 CARD = {"type": "card", "name": "Jane Doe", "title": "AE", "email": "j@x", "phone": "5", "qty": 100}
 TEE_PRICE = app.SWAG_BY_ID["ap3"]["price"]
 

@@ -117,7 +117,21 @@
       "Adjustable plastic snapback",
       "Blank product sourced from China"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1770,
+            "area_height": 600,
+            "width": 1604,
+            "height": 600,
+            "top": 0,
+            "left": 83
+          }
+        }
+      }
+    }
   },
   {
     "id": "ap11",
@@ -178,7 +192,21 @@
       "4 top-seam knit",
       "Blank product sourced from the Republic of Korea"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1500,
+            "area_height": 525,
+            "width": 1403,
+            "height": 525,
+            "top": 0,
+            "left": 48
+          }
+        }
+      }
+    }
   },
   {
     "id": "ap2",
@@ -324,7 +352,21 @@
       "Shoulder-to-shoulder taping",
       "Blank product sourced from Nicaragua, Mexico, Honduras, or the US"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1800,
+            "area_height": 2400,
+            "width": 1152,
+            "height": 430,
+            "top": 576,
+            "left": 324
+          }
+        }
+      }
+    }
   },
   {
     "id": "ap4",
@@ -606,7 +648,21 @@
       "Easy-peel backing",
       "Blank product sourced from the US"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 900,
+            "area_height": 900,
+            "width": 855,
+            "height": 319,
+            "top": 290,
+            "left": 22
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev2",
@@ -658,7 +714,21 @@
       "Spot clean as needed",
       "Blank product sourced from China and printed in the US"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1076,
+            "area_height": 2085,
+            "width": 1022,
+            "height": 382,
+            "top": 851,
+            "left": 27
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev3",
@@ -707,7 +777,21 @@
       "Premium matte finish",
       "Magnetic black backing"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1200,
+            "area_height": 1200,
+            "width": 1140,
+            "height": 426,
+            "top": 387,
+            "left": 30
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev4",
@@ -767,7 +851,21 @@
       "Not dishwasher or microwave safe. Hand-wash only.",
       "Not leak-proof. To prevent potential leaks, we recommend keeping the tumbler upright at all times."
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 3017,
+            "area_height": 1200,
+            "width": 403,
+            "height": 1080,
+            "top": 60,
+            "left": 1307
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev5",
@@ -822,7 +920,21 @@
       "Straw and lid included with the tumbler",
       "A cylindrical shape (top to bottom)"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 2776,
+            "area_height": 2374,
+            "width": 799,
+            "height": 2136,
+            "top": 119,
+            "left": 988
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev6",
@@ -884,7 +996,21 @@
       "Hand-wash only",
       "Blank product sourced from China"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 2557,
+            "area_height": 1582,
+            "width": 532,
+            "height": 1423,
+            "top": 79,
+            "left": 1012
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev7",
@@ -942,7 +1068,21 @@
       "Matching elastic closure and ribbon marker",
       "Expandable inner pocket"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 900,
+            "area_height": 1500,
+            "width": 720,
+            "height": 269,
+            "top": 615,
+            "left": 90
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev8",
@@ -994,7 +1134,21 @@
       "Size: 8.7″ × 7.1″ × 0.12″ (220 × 180 × 3 mm)",
       "Blank product sourced from China"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 2700,
+            "area_height": 2250,
+            "width": 2565,
+            "height": 959,
+            "top": 645,
+            "left": 67
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev9",
@@ -1398,7 +1552,21 @@
       "Glossy finish",
       "Easy to put on"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 787,
+            "area_height": 787,
+            "width": 747,
+            "height": 279,
+            "top": 254,
+            "left": 20
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev12",
@@ -1448,7 +1616,21 @@
       "Water-repellent, heat-resistant, and non-slip",
       "Easy to clean"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1181,
+            "area_height": 1181,
+            "width": 1121,
+            "height": 419,
+            "top": 381,
+            "left": 30
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev13",
@@ -1495,7 +1677,21 @@
       "Rear opening with business card for personal information",
       "Blank product sourced from USA"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 750,
+            "area_height": 1237,
+            "width": 712,
+            "height": 266,
+            "top": 485,
+            "left": 19
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev14",
@@ -1546,7 +1742,21 @@
       "Weather-resistant",
       "Blank product sourced from the US"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 3150,
+            "area_height": 1050,
+            "width": 2807,
+            "height": 1050,
+            "top": 0,
+            "left": 171
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev15",
@@ -1595,7 +1805,21 @@
       "Can be used as a mixing glass",
       "Product sourced from China"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 2874,
+            "area_height": 1512,
+            "width": 919,
+            "height": 343,
+            "top": 584,
+            "left": 977
+          }
+        }
+      }
+    }
   },
   {
     "id": "ap12",
@@ -1918,7 +2142,21 @@
       "Crew neck",
       "Blank product sourced from Nicaragua, Honduras, or the US"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1500,
+            "area_height": 1800,
+            "width": 960,
+            "height": 359,
+            "top": 432,
+            "left": 270
+          }
+        }
+      }
+    }
   },
   {
     "id": "ap17",
@@ -2225,7 +2463,21 @@
       "Adjustable cloth strap closure",
       "Blank product sourced from Vietnam"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1650,
+            "area_height": 600,
+            "width": 1604,
+            "height": 600,
+            "top": 0,
+            "left": 23
+          }
+        }
+      }
+    }
   },
   {
     "id": "ap22",
@@ -2284,7 +2536,21 @@
       "Great for sports, outdoor wear, and casual everyday styling",
       "Blank product sourced from US"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1417,
+            "area_height": 744,
+            "width": 906,
+            "height": 339,
+            "top": 178,
+            "left": 255
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev16",
@@ -2344,7 +2610,21 @@
       "Secure zip front pockets",
       "Blank product sourced from Cambodia"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 1200,
+            "area_height": 1200,
+            "width": 1200,
+            "height": 448,
+            "top": 376,
+            "left": 0
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev17",
@@ -2401,7 +2681,21 @@
       "Pivoting carry handle",
       "Blank product sourced from China"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 2914,
+            "area_height": 1196,
+            "width": 402,
+            "height": 1076,
+            "top": 60,
+            "left": 1256
+          }
+        }
+      }
+    }
   },
   {
     "id": "ev18",
@@ -2469,7 +2763,21 @@
       "BPA-free",
       "Blank product sourced from China"
     ],
-    "desc_source": "printful"
+    "desc_source": "printful",
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 2751,
+            "area_height": 1200,
+            "width": 403,
+            "height": 1080,
+            "top": 60,
+            "left": 1174
+          }
+        }
+      }
+    }
   },
   {
     "id": "mm1014",
@@ -2659,6 +2967,16 @@
         "Parisian Blue|XS": 122424,
         "Terracotta|XS": 122425,
         "Townsend Green|XS": 122426
+      },
+      "lead": {
+        "production_days": 3.6,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "mens",
@@ -2671,7 +2989,75 @@
       "Self-turned cuffs and hem",
       "Notched vents at hem"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Night Navy": "mms75_white",
+          "Anchor Grey": "mms75_white",
+          "Deep Black": "mms75_white",
+          "Insignia Blue": "mms75_white",
+          "Parisian Blue": "mms75_white",
+          "Terracotta": "mms75_white",
+          "Townsend Green": "mms75_white",
+          "White": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b205377f24e14996f1016b4",
+          "variants": {
+            "Anchor Grey|2XL": 122364,
+            "Deep Black|2XL": 122365,
+            "Insignia Blue|2XL": 122366,
+            "Night Navy|2XL": 122367,
+            "Parisian Blue|2XL": 122368,
+            "Terracotta|2XL": 122369,
+            "White|2XL": 122371,
+            "Deep Black|3XL": 122373,
+            "Insignia Blue|3XL": 122374,
+            "Night Navy|3XL": 122375,
+            "Parisian Blue|3XL": 122376,
+            "Terracotta|3XL": 122377,
+            "White|3XL": 122379,
+            "Deep Black|4XL": 122381,
+            "Insignia Blue|4XL": 122382,
+            "Night Navy|4XL": 122383,
+            "Parisian Blue|4XL": 122384,
+            "Terracotta|4XL": 122385,
+            "Townsend Green|4XL": 122386,
+            "White|4XL": 122387,
+            "Deep Black|L": 122389,
+            "Insignia Blue|L": 122390,
+            "Night Navy|L": 122391,
+            "Parisian Blue|L": 122392,
+            "Terracotta|L": 122393,
+            "White|L": 122395,
+            "Deep Black|M": 122397,
+            "Insignia Blue|M": 122398,
+            "Night Navy|M": 122399,
+            "Parisian Blue|M": 122400,
+            "Terracotta|M": 122401,
+            "Anchor Grey|S": 122404,
+            "Deep Black|S": 122405,
+            "Insignia Blue|S": 122406,
+            "Night Navy|S": 122407,
+            "Parisian Blue|S": 122408,
+            "Terracotta|S": 122409,
+            "Townsend Green|S": 122410,
+            "Deep Black|XL": 122413,
+            "Insignia Blue|XL": 122414,
+            "Night Navy|XL": 122415,
+            "Parisian Blue|XL": 122416,
+            "Terracotta|XL": 122417,
+            "White|XL": 122419,
+            "Insignia Blue|XS": 122422,
+            "Night Navy|XS": 122423,
+            "Parisian Blue|XS": 122424,
+            "Terracotta|XS": 122425,
+            "Townsend Green|XS": 122426
+          }
+        }
+      }
+    }
   },
   {
     "id": "mm1020",
@@ -2821,6 +3207,16 @@
         "Harbor Blue Heather|XS": 122353,
         "Insignia Blue Heather|XS": 122354,
         "Sienna Heather|XS": 122355
+      },
+      "lead": {
+        "production_days": 3.9,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "mens",
@@ -2834,7 +3230,60 @@
       "Smoke satin-finished, rimmed buttons; Black satin-finished, rimmed buttons (Deep Black)",
       "Self-turned cuffs and hem"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Insignia Blue Heather": "mms75_white",
+          "Anchor Grey Heather": "mms75_white",
+          "Deep Black": "mms75_white",
+          "Harbor Blue Heather": "mms75_white",
+          "Sienna Heather": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b2053aeb0036ca26005aee0",
+          "variants": {
+            "Anchor Grey Heather|2XL": 122316,
+            "Deep Black|2XL": 122317,
+            "Harbor Blue Heather|2XL": 122318,
+            "Sienna Heather|2XL": 122320,
+            "Anchor Grey Heather|3XL": 122321,
+            "Deep Black|3XL": 122322,
+            "Harbor Blue Heather|3XL": 122323,
+            "Sienna Heather|3XL": 122325,
+            "Anchor Grey Heather|4XL": 122326,
+            "Deep Black|4XL": 122327,
+            "Harbor Blue Heather|4XL": 122328,
+            "Insignia Blue Heather|4XL": 122329,
+            "Sienna Heather|4XL": 122330,
+            "Anchor Grey Heather|L": 122331,
+            "Deep Black|L": 122332,
+            "Harbor Blue Heather|L": 122333,
+            "Insignia Blue Heather|L": 122334,
+            "Sienna Heather|L": 122335,
+            "Anchor Grey Heather|M": 122336,
+            "Deep Black|M": 122337,
+            "Harbor Blue Heather|M": 122338,
+            "Insignia Blue Heather|M": 122339,
+            "Sienna Heather|M": 122340,
+            "Anchor Grey Heather|S": 122341,
+            "Deep Black|S": 122342,
+            "Harbor Blue Heather|S": 122343,
+            "Insignia Blue Heather|S": 122344,
+            "Sienna Heather|S": 122345,
+            "Anchor Grey Heather|XL": 122346,
+            "Deep Black|XL": 122347,
+            "Harbor Blue Heather|XL": 122348,
+            "Sienna Heather|XL": 122350,
+            "Anchor Grey Heather|XS": 122351,
+            "Deep Black|XS": 122352,
+            "Harbor Blue Heather|XS": 122353,
+            "Insignia Blue Heather|XS": 122354,
+            "Sienna Heather|XS": 122355
+          }
+        }
+      }
+    }
   },
   {
     "id": "cs418",
@@ -3106,6 +3555,16 @@
         "Royal|XS": 122585,
         "Tan|XS": 122586,
         "White|XS": 122587
+      },
+      "lead": {
+        "production_days": 4.0,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "mens",
@@ -3116,7 +3575,112 @@
       "3-button placket with dyed to match buttons",
       "Open hem sleeves"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Dark Navy": "mms75_white",
+          "Black": "mms75_white",
+          "Blue Lake": "mms75_white",
+          "Charcoal": "mms75_white",
+          "Dark Green": "mms75_white",
+          "Light Grey": "mms75_red_black",
+          "Maroon": "mms75_white",
+          "Red": "mms75_white",
+          "Royal": "mms75_white",
+          "Tan": "mms75_red_black",
+          "White": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b20534dcaea1235430320d1",
+          "variants": {
+            "Black|2XL": 122500,
+            "Blue Lake|2XL": 122501,
+            "Charcoal|2XL": 122502,
+            "Dark Green|2XL": 122503,
+            "Dark Navy|2XL": 122504,
+            "Light Grey|2XL": 122505,
+            "Maroon|2XL": 122506,
+            "Red|2XL": 122507,
+            "Royal|2XL": 122508,
+            "Tan|2XL": 122509,
+            "White|2XL": 122510,
+            "Black|3XL": 122511,
+            "Blue Lake|3XL": 122512,
+            "Charcoal|3XL": 122513,
+            "Dark Green|3XL": 122514,
+            "Dark Navy|3XL": 122515,
+            "Light Grey|3XL": 122516,
+            "Maroon|3XL": 122517,
+            "Red|3XL": 122518,
+            "Royal|3XL": 122519,
+            "Tan|3XL": 122520,
+            "White|3XL": 122521,
+            "Black|4XL": 122522,
+            "Blue Lake|4XL": 122523,
+            "Charcoal|4XL": 122524,
+            "Dark Green|4XL": 122525,
+            "Dark Navy|4XL": 122526,
+            "Maroon|4XL": 122528,
+            "Red|4XL": 122529,
+            "Royal|4XL": 122530,
+            "Tan|4XL": 122531,
+            "White|4XL": 122532,
+            "Black|L": 122533,
+            "Blue Lake|L": 122534,
+            "Charcoal|L": 122535,
+            "Dark Green|L": 122536,
+            "Dark Navy|L": 122537,
+            "Light Grey|L": 122538,
+            "Maroon|L": 122539,
+            "Red|L": 122540,
+            "Royal|L": 122541,
+            "Tan|L": 122542,
+            "White|L": 122543,
+            "Black|M": 122544,
+            "Blue Lake|M": 122545,
+            "Charcoal|M": 122546,
+            "Dark Green|M": 122547,
+            "Dark Navy|M": 122548,
+            "Light Grey|M": 122549,
+            "Maroon|M": 122550,
+            "Red|M": 122551,
+            "Royal|M": 122552,
+            "Tan|M": 122553,
+            "White|M": 122554,
+            "Black|S": 122555,
+            "Blue Lake|S": 122556,
+            "Charcoal|S": 122557,
+            "Dark Green|S": 122558,
+            "Dark Navy|S": 122559,
+            "Light Grey|S": 122560,
+            "Maroon|S": 122561,
+            "Red|S": 122562,
+            "Royal|S": 122563,
+            "White|S": 122565,
+            "Black|XL": 122566,
+            "Blue Lake|XL": 122567,
+            "Charcoal|XL": 122568,
+            "Dark Green|XL": 122569,
+            "Dark Navy|XL": 122570,
+            "Light Grey|XL": 122571,
+            "Maroon|XL": 122572,
+            "Red|XL": 122573,
+            "Royal|XL": 122574,
+            "Tan|XL": 122575,
+            "White|XL": 122576,
+            "Blue Lake|XS": 122578,
+            "Dark Green|XS": 122580,
+            "Dark Navy|XS": 122581,
+            "Light Grey|XS": 122582,
+            "Maroon|XS": 122583,
+            "Royal|XS": 122585,
+            "Tan|XS": 122586,
+            "White|XS": 122587
+          }
+        }
+      }
+    }
   },
   {
     "id": "mm1015",
@@ -3215,9 +3779,18 @@
         "Night Navy|3XL": 184258,
         "Night Navy|4XL": 184261,
         "Night Navy|L": 184263,
-        "Night Navy|M": 184266,
         "Night Navy|XL": 184270,
         "Night Navy|XS": 184271
+      },
+      "lead": {
+        "production_days": 3.6,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "fixed_logo": {
@@ -3241,7 +3814,65 @@
       "5-ounce, 92/8 poly/spandex jersey",
       "6.2-ounce, 94/6 poly/spandex jersey (White)"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Night Navy": "mms75_white",
+          "Anchor Grey": "mms75_white",
+          "Deep Black": "mms75_white",
+          "Insignia Blue": "mms75_white",
+          "Sage": "mms75_red_black",
+          "Terracotta": "mms75_red_black",
+          "White": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b2053c28178e841c7067640",
+          "variants": {
+            "Anchor Grey|XS": 184018,
+            "Deep Black|XS": 184022,
+            "Insignia Blue|S": 184043,
+            "Deep Black|S": 184044,
+            "Deep Black|M": 184051,
+            "Anchor Grey|M": 184053,
+            "Insignia Blue|M": 184056,
+            "Insignia Blue|L": 184065,
+            "Anchor Grey|L": 184066,
+            "Deep Black|L": 184068,
+            "Anchor Grey|XL": 184074,
+            "Deep Black|XL": 184077,
+            "Insignia Blue|XL": 184080,
+            "Insignia Blue|2XL": 184089,
+            "Anchor Grey|2XL": 184094,
+            "Deep Black|2XL": 184096,
+            "Deep Black|3XL": 184106,
+            "Insignia Blue|3XL": 184110,
+            "Insignia Blue|4XL": 184117,
+            "Deep Black|4XL": 184124,
+            "Terracotta|2XL": 184135,
+            "Terracotta|L": 184141,
+            "Terracotta|M": 184144,
+            "Terracotta|S": 184147,
+            "Terracotta|XL": 184149,
+            "Terracotta|XS": 184152,
+            "Sage|L": 184207,
+            "Sage|M": 184211,
+            "Sage|S": 184215,
+            "White|2XL": 184231,
+            "White|3XL": 184233,
+            "White|4XL": 184238,
+            "White|L": 184241,
+            "White|XL": 184248,
+            "Night Navy|2XL": 184256,
+            "Night Navy|3XL": 184258,
+            "Night Navy|4XL": 184261,
+            "Night Navy|L": 184263,
+            "Night Navy|XL": 184270,
+            "Night Navy|XS": 184271
+          }
+        }
+      }
+    }
   },
   {
     "id": "s608",
@@ -3549,6 +4180,16 @@
         "Royal/Classic Navy|XS": 121475,
         "Steel Grey/Light Stone|XS": 121476,
         "Stone|XS": 121477
+      },
+      "lead": {
+        "production_days": 3.7,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "unisex",
@@ -3561,7 +4202,117 @@
       "Box back pleat",
       "Adjustable cuffs"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Clover Green": "mms75_white",
+          "Court Green": "mms75_white",
+          "Dark Green/Navy": "mms75_white",
+          "Light Blue/Light Stone": "mms75_red_black",
+          "Light Pink": "mms75_red_black",
+          "Royal/Classic Navy": "mms75_white",
+          "Steel Grey/Light Stone": "mms75_red_black",
+          "Stone": "mms75_red_black",
+          "Teal Green": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b2053cc3a8917d34f04f172",
+          "variants": {
+            "Clover Green|2XL": 121314,
+            "Court Green|2XL": 121315,
+            "Dark Green/Navy|2XL": 121316,
+            "Light Blue/Light Stone|2XL": 121317,
+            "Light Pink|2XL": 121318,
+            "Royal/Classic Navy|2XL": 121322,
+            "Steel Grey/Light Stone|2XL": 121323,
+            "Stone|2XL": 121324,
+            "Teal Green|2XL": 121326,
+            "Clover Green|3XL": 121331,
+            "Court Green|3XL": 121332,
+            "Dark Green/Navy|3XL": 121333,
+            "Light Blue/Light Stone|3XL": 121334,
+            "Light Pink|3XL": 121335,
+            "Royal/Classic Navy|3XL": 121339,
+            "Steel Grey/Light Stone|3XL": 121340,
+            "Stone|3XL": 121341,
+            "Teal Green|3XL": 121343,
+            "Clover Green|4XL": 121348,
+            "Court Green|4XL": 121349,
+            "Dark Green/Navy|4XL": 121350,
+            "Light Blue/Light Stone|4XL": 121351,
+            "Light Pink|4XL": 121352,
+            "Royal/Classic Navy|4XL": 121356,
+            "Steel Grey/Light Stone|4XL": 121357,
+            "Stone|4XL": 121358,
+            "Clover Green|5XL": 121365,
+            "Court Green|5XL": 121366,
+            "Light Blue/Light Stone|5XL": 121368,
+            "Light Pink|5XL": 121369,
+            "Royal/Classic Navy|5XL": 121373,
+            "Steel Grey/Light Stone|5XL": 121374,
+            "Stone|5XL": 121375,
+            "Court Green|6XL": 121383,
+            "Dark Green/Navy|6XL": 121384,
+            "Steel Grey/Light Stone|6XL": 121391,
+            "Clover Green|L": 121399,
+            "Court Green|L": 121400,
+            "Dark Green/Navy|L": 121401,
+            "Light Blue/Light Stone|L": 121402,
+            "Light Pink|L": 121403,
+            "Royal/Classic Navy|L": 121407,
+            "Steel Grey/Light Stone|L": 121408,
+            "Stone|L": 121409,
+            "Teal Green|L": 121411,
+            "Clover Green|M": 121416,
+            "Court Green|M": 121417,
+            "Dark Green/Navy|M": 121418,
+            "Light Blue/Light Stone|M": 121419,
+            "Light Pink|M": 121420,
+            "Royal/Classic Navy|M": 121424,
+            "Steel Grey/Light Stone|M": 121425,
+            "Stone|M": 121426,
+            "Teal Green|M": 121428,
+            "Clover Green|S": 121433,
+            "Court Green|S": 121434,
+            "Dark Green/Navy|S": 121435,
+            "Light Blue/Light Stone|S": 121436,
+            "Light Pink|S": 121437,
+            "Royal/Classic Navy|S": 121441,
+            "Steel Grey/Light Stone|S": 121442,
+            "Stone|S": 121443,
+            "Teal Green|S": 121445,
+            "Clover Green|XL": 121450,
+            "Court Green|XL": 121451,
+            "Dark Green/Navy|XL": 121452,
+            "Light Blue/Light Stone|XL": 121453,
+            "Light Pink|XL": 121454,
+            "Royal/Classic Navy|XL": 121458,
+            "Steel Grey/Light Stone|XL": 121459,
+            "Stone|XL": 121460,
+            "Teal Green|XL": 121462,
+            "Clover Green|XS": 121467,
+            "Dark Green/Navy|XS": 121469,
+            "Light Blue/Light Stone|XS": 121470,
+            "Light Pink|XS": 121471,
+            "Royal/Classic Navy|XS": 121475,
+            "Steel Grey/Light Stone|XS": 121476,
+            "Stone|XS": 121477
+          }
+        },
+        "colors": [
+          "Clover Green",
+          "Court Green",
+          "Dark Green/Navy",
+          "Light Blue/Light Stone",
+          "Light Pink",
+          "Royal/Classic Navy",
+          "Steel Grey/Light Stone",
+          "Stone",
+          "Teal Green"
+        ]
+      }
+    }
   },
   {
     "id": "lw960",
@@ -3652,6 +4403,16 @@
         "Bright Seafoam|4XL": 218354,
         "True Navy|4XL": 218359,
         "White|4XL": 218361
+      },
+      "lead": {
+        "production_days": 1.5,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "fixed_logo": {
@@ -3675,7 +4436,57 @@
       "Vented back panel with mesh",
       "Rounded hem"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "True Navy": "mms75_white",
+          "Bright Seafoam": "mms75_red_black",
+          "Deep Black": "mms75_white",
+          "Light Blue": "mms75_red_black",
+          "White": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b2053d8caea123543032153",
+          "variants": {
+            "Bright Seafoam|XS": 218253,
+            "Deep Black|XS": 218259,
+            "Light Blue|XS": 218264,
+            "White|XS": 218278,
+            "Bright Seafoam|S": 218282,
+            "Light Blue|S": 218286,
+            "True Navy|S": 218287,
+            "Bright Seafoam|M": 218295,
+            "Deep Black|M": 218296,
+            "Light Blue|M": 218298,
+            "True Navy|M": 218300,
+            "White|M": 218301,
+            "Bright Seafoam|L": 218306,
+            "Deep Black|L": 218308,
+            "Light Blue|L": 218309,
+            "True Navy|L": 218310,
+            "White|L": 218311,
+            "Bright Seafoam|XL": 218317,
+            "Deep Black|XL": 218319,
+            "Light Blue|XL": 218320,
+            "True Navy|XL": 218322,
+            "White|XL": 218324,
+            "Bright Seafoam|XXL": 218330,
+            "Deep Black|XXL": 218332,
+            "Light Blue|XXL": 218334,
+            "True Navy|XXL": 218335,
+            "White|XXL": 218337,
+            "Bright Seafoam|3XL": 218342,
+            "Light Blue|3XL": 218345,
+            "True Navy|3XL": 218347,
+            "White|3XL": 218348,
+            "Bright Seafoam|4XL": 218354,
+            "True Navy|4XL": 218359,
+            "White|4XL": 218361
+          }
+        }
+      }
+    }
   },
   {
     "id": "j763",
@@ -3809,13 +4620,22 @@
         "Duck Brown|L": 121887,
         "Navy|L": 121888,
         "Duck Brown|M": 121891,
-        "Navy|M": 121892,
         "Black|XL": 121897,
         "Charcoal|XL": 121898,
         "Duck Brown|XL": 121899,
         "Navy|XL": 121900,
         "Black|XS": 121901,
         "Navy|XS": 121904
+      },
+      "lead": {
+        "production_days": 3.9,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "unisex",
@@ -3829,7 +4649,53 @@
       "Front slash pockets",
       "Adjustable button waist tabs"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Duck Brown": "mms75_white",
+          "Black": "mms75_white",
+          "Charcoal": "mms75_white",
+          "Navy": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b2053e0902a8c9e2905339b",
+          "variants": {
+            "Black|2XL": 121865,
+            "Charcoal|2XL": 121866,
+            "Duck Brown|2XL": 121867,
+            "Navy|2XL": 121868,
+            "Black|3XL": 121869,
+            "Charcoal|3XL": 121870,
+            "Duck Brown|3XL": 121871,
+            "Navy|3XL": 121872,
+            "Black|4XL": 121873,
+            "Charcoal|4XL": 121874,
+            "Duck Brown|4XL": 121875,
+            "Navy|4XL": 121876,
+            "Black|5XL": 121877,
+            "Charcoal|5XL": 121878,
+            "Duck Brown|5XL": 121879,
+            "Navy|5XL": 121880,
+            "Black|6XL": 121881,
+            "Charcoal|6XL": 121882,
+            "Duck Brown|6XL": 121883,
+            "Navy|6XL": 121884,
+            "Black|L": 121885,
+            "Charcoal|L": 121886,
+            "Duck Brown|L": 121887,
+            "Navy|L": 121888,
+            "Duck Brown|M": 121891,
+            "Black|XL": 121897,
+            "Charcoal|XL": 121898,
+            "Duck Brown|XL": 121899,
+            "Navy|XL": 121900,
+            "Black|XS": 121901,
+            "Navy|XS": 121904
+          }
+        }
+      }
+    }
   },
   {
     "id": "csv40",
@@ -3931,7 +4797,6 @@
         "Duck Brown|M": 121738,
         "Navy|M": 121739,
         "Black|S": 121740,
-        "Duck Brown|S": 121741,
         "Navy|S": 121742,
         "Black|XL": 121743,
         "Duck Brown|XL": 121744,
@@ -3939,6 +4804,16 @@
         "Black|XS": 121746,
         "Duck Brown|XS": 121747,
         "Navy|XS": 121748
+      },
+      "lead": {
+        "production_days": 5.0,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "unisex",
@@ -3950,7 +4825,42 @@
       "Front hand warmer pockets",
       "Interior pocket with hook and loop closure"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Duck Brown": "mms75_white",
+          "Black": "mms75_white",
+          "Navy": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b2053fd55e78fc26207cbe4",
+          "variants": {
+            "Black|2XL": 121725,
+            "Duck Brown|2XL": 121726,
+            "Navy|2XL": 121727,
+            "Black|3XL": 121728,
+            "Duck Brown|3XL": 121729,
+            "Navy|3XL": 121730,
+            "Navy|4XL": 121733,
+            "Black|L": 121734,
+            "Duck Brown|L": 121735,
+            "Navy|L": 121736,
+            "Black|M": 121737,
+            "Duck Brown|M": 121738,
+            "Navy|M": 121739,
+            "Black|S": 121740,
+            "Navy|S": 121742,
+            "Black|XL": 121743,
+            "Duck Brown|XL": 121744,
+            "Navy|XL": 121745,
+            "Black|XS": 121746,
+            "Duck Brown|XS": 121747,
+            "Navy|XS": 121748
+          }
+        }
+      }
+    }
   },
   {
     "id": "csf630",
@@ -4046,6 +4956,16 @@
         "Black|4XL": 194894,
         "Navy|4XL": 194895,
         "Heather Grey|4XL": 194897
+      },
+      "lead": {
+        "production_days": 4.1,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "fixed_logo": {
@@ -4068,7 +4988,62 @@
       "Bar tacks at pockets",
       "2x2 rib knit cuffs and hem."
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Navy": "mms75_white",
+          "Black": "mms75_white",
+          "Charcoal Heather": "mms75_white",
+          "Heather Grey": "mms75_red_black",
+          "Tundra Green": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b2054163a8917d34f04f1be",
+          "variants": {
+            "Charcoal Heather|XS": 194844,
+            "Tundra Green|XS": 194845,
+            "Navy|XS": 194847,
+            "Heather Grey|XS": 194849,
+            "Black|XS": 194853,
+            "Charcoal Heather|S": 194856,
+            "Tundra Green|S": 194857,
+            "Black|S": 194858,
+            "Navy|S": 194859,
+            "Heather Grey|S": 194860,
+            "Charcoal Heather|M": 194862,
+            "Tundra Green|M": 194863,
+            "Black|M": 194864,
+            "Heather Grey|M": 194865,
+            "Navy|M": 194866,
+            "Charcoal Heather|L": 194868,
+            "Tundra Green|L": 194869,
+            "Black|L": 194870,
+            "Navy|L": 194872,
+            "Heather Grey|L": 194873,
+            "Charcoal Heather|XL": 194875,
+            "Tundra Green|XL": 194877,
+            "Black|XL": 194878,
+            "Heather Grey|XL": 194879,
+            "Navy|XL": 194880,
+            "Charcoal Heather|2XL": 194881,
+            "Tundra Green|2XL": 194882,
+            "Black|2XL": 194883,
+            "Navy|2XL": 194884,
+            "Heather Grey|2XL": 194885,
+            "Tundra Green|3XL": 194888,
+            "Black|3XL": 194889,
+            "Heather Grey|3XL": 194890,
+            "Navy|3XL": 194891,
+            "Charcoal Heather|4XL": 194892,
+            "Tundra Green|4XL": 194893,
+            "Black|4XL": 194894,
+            "Navy|4XL": 194895,
+            "Heather Grey|4XL": 194897
+          }
+        }
+      }
+    }
   },
   {
     "id": "csf635",
@@ -4142,6 +5117,16 @@
         "Navy Blue|5XL": 194976,
         "Navy Blue|6XL": 194978,
         "Black|6XL": 194979
+      },
+      "lead": {
+        "production_days": 1.5,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "fixed_logo": {
@@ -4162,7 +5147,39 @@
       "On-seam side pockets",
       "2x2 rib knit cuffs and hem"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Navy Blue": "mms75_white",
+          "Black": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b20541ed710c6f2470d1026",
+          "variants": {
+            "Black|XS": 194959,
+            "Navy Blue|XS": 194960,
+            "Navy Blue|S": 194961,
+            "Black|S": 194962,
+            "Black|M": 194963,
+            "Navy Blue|M": 194964,
+            "Navy Blue|L": 194965,
+            "Black|L": 194966,
+            "Black|XL": 194967,
+            "Navy Blue|XL": 194968,
+            "Navy Blue|2XL": 194969,
+            "Black|2XL": 194970,
+            "Black|3XL": 194971,
+            "Navy Blue|3XL": 194972,
+            "Navy Blue|4XL": 194973,
+            "Black|4XL": 194974,
+            "Navy Blue|5XL": 194976,
+            "Navy Blue|6XL": 194978,
+            "Black|6XL": 194979
+          }
+        }
+      }
+    }
   },
   {
     "id": "cs620",
@@ -4225,7 +5242,6 @@
         "Duck Brown|2XL": 194729,
         "Black|XS": 194731,
         "Black|2XL": 194732,
-        "Athletic Heather|XS": 194734,
         "Athletic Heather|2XL": 194735,
         "Navy|XS": 194737,
         "Navy|2XL": 194739,
@@ -4261,6 +5277,16 @@
         "Athletic Heather|6XL": 194792,
         "Navy|XL": 194793,
         "Navy|6XL": 194794
+      },
+      "lead": {
+        "production_days": 4.2,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "fixed_logo": {
@@ -4282,7 +5308,61 @@
       "Front hand warmer pockets",
       "Decoration access pocket"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Duck Brown": "mms75_white",
+          "Athletic Heather": "mms75_red_black",
+          "Black": "mms75_white",
+          "Navy": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b2054227a14ae396a01fd22",
+          "variants": {
+            "Duck Brown|XS": 194726,
+            "Duck Brown|2XL": 194729,
+            "Black|XS": 194731,
+            "Black|2XL": 194732,
+            "Athletic Heather|2XL": 194735,
+            "Navy|XS": 194737,
+            "Navy|2XL": 194739,
+            "Duck Brown|S": 194741,
+            "Duck Brown|3XL": 194742,
+            "Black|S": 194743,
+            "Black|3XL": 194744,
+            "Athletic Heather|S": 194745,
+            "Athletic Heather|3XL": 194746,
+            "Navy|S": 194747,
+            "Navy|3XL": 194748,
+            "Duck Brown|M": 194749,
+            "Duck Brown|4XL": 194752,
+            "Black|M": 194753,
+            "Black|4XL": 194754,
+            "Athletic Heather|M": 194755,
+            "Athletic Heather|4XL": 194756,
+            "Navy|M": 194758,
+            "Navy|4XL": 194759,
+            "Duck Brown|L": 194761,
+            "Duck Brown|5XL": 194766,
+            "Black|L": 194767,
+            "Black|5XL": 194769,
+            "Athletic Heather|L": 194770,
+            "Athletic Heather|5XL": 194772,
+            "Navy|L": 194774,
+            "Navy|5XL": 194776,
+            "Duck Brown|XL": 194779,
+            "Duck Brown|6XL": 194786,
+            "Black|XL": 194787,
+            "Black|6XL": 194788,
+            "Athletic Heather|XL": 194789,
+            "Athletic Heather|6XL": 194792,
+            "Navy|XL": 194793,
+            "Navy|6XL": 194794
+          }
+        }
+      }
+    }
   },
   {
     "id": "st850",
@@ -4558,6 +5638,16 @@
         "Charcoal Grey|S": 123807,
         "Charcoal Grey|XL": 123808,
         "Charcoal Grey|XS": 123809
+      },
+      "lead": {
+        "production_days": 4.0,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "mens",
@@ -4569,7 +5659,114 @@
       "Open cuffs and hem",
       "Printed size and care label"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "True Navy": "mms75_white",
+          "Black": "mms75_white",
+          "Charcoal Grey": "mms75_white",
+          "Charcoal Grey Heather": "mms75_white",
+          "Forest Green": "mms75_white",
+          "Maroon": "mms75_white",
+          "True Navy Heather": "mms75_white",
+          "True Red": "mms75_white",
+          "True Royal": "mms75_white",
+          "True Royal Heather": "mms75_white",
+          "White": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b20542b8178e841c70676ae",
+          "variants": {
+            "Black|2XL": 123722,
+            "Charcoal Grey Heather|2XL": 123723,
+            "Forest Green|2XL": 123724,
+            "Maroon|2XL": 123725,
+            "True Navy|2XL": 123726,
+            "True Navy Heather|2XL": 123727,
+            "True Red|2XL": 123728,
+            "True Royal|2XL": 123729,
+            "True Royal Heather|2XL": 123730,
+            "White|2XL": 123731,
+            "Black|3XL": 123732,
+            "Charcoal Grey Heather|3XL": 123733,
+            "Forest Green|3XL": 123734,
+            "Maroon|3XL": 123735,
+            "True Navy|3XL": 123736,
+            "True Navy Heather|3XL": 123737,
+            "True Red|3XL": 123738,
+            "True Royal|3XL": 123739,
+            "True Royal Heather|3XL": 123740,
+            "White|3XL": 123741,
+            "Black|4XL": 123742,
+            "Charcoal Grey Heather|4XL": 123743,
+            "Forest Green|4XL": 123744,
+            "True Navy|4XL": 123746,
+            "True Navy Heather|4XL": 123747,
+            "True Red|4XL": 123748,
+            "True Royal|4XL": 123749,
+            "True Royal Heather|4XL": 123750,
+            "White|4XL": 123751,
+            "Black|L": 123752,
+            "Charcoal Grey Heather|L": 123753,
+            "Forest Green|L": 123754,
+            "Maroon|L": 123755,
+            "True Navy|L": 123756,
+            "True Navy Heather|L": 123757,
+            "True Red|L": 123758,
+            "True Royal|L": 123759,
+            "True Royal Heather|L": 123760,
+            "White|L": 123761,
+            "Black|M": 123762,
+            "Charcoal Grey Heather|M": 123763,
+            "Forest Green|M": 123764,
+            "Maroon|M": 123765,
+            "True Navy|M": 123766,
+            "True Navy Heather|M": 123767,
+            "True Red|M": 123768,
+            "True Royal|M": 123769,
+            "True Royal Heather|M": 123770,
+            "White|M": 123771,
+            "Black|S": 123772,
+            "Charcoal Grey Heather|S": 123773,
+            "Forest Green|S": 123774,
+            "Maroon|S": 123775,
+            "True Navy|S": 123776,
+            "True Red|S": 123778,
+            "True Royal|S": 123779,
+            "True Royal Heather|S": 123780,
+            "White|S": 123781,
+            "Black|XL": 123782,
+            "Charcoal Grey Heather|XL": 123783,
+            "Forest Green|XL": 123784,
+            "Maroon|XL": 123785,
+            "True Navy|XL": 123786,
+            "True Navy Heather|XL": 123787,
+            "True Red|XL": 123788,
+            "True Royal|XL": 123789,
+            "True Royal Heather|XL": 123790,
+            "White|XL": 123791,
+            "Black|XS": 123792,
+            "Charcoal Grey Heather|XS": 123793,
+            "Forest Green|XS": 123794,
+            "Maroon|XS": 123795,
+            "True Navy|XS": 123796,
+            "True Navy Heather|XS": 123797,
+            "True Royal|XS": 123799,
+            "True Royal Heather|XS": 123800,
+            "White|XS": 123801,
+            "Charcoal Grey|2XL": 123802,
+            "Charcoal Grey|3XL": 123803,
+            "Charcoal Grey|4XL": 123804,
+            "Charcoal Grey|L": 123805,
+            "Charcoal Grey|M": 123806,
+            "Charcoal Grey|S": 123807,
+            "Charcoal Grey|XL": 123808,
+            "Charcoal Grey|XS": 123809
+          }
+        }
+      }
+    }
   },
   {
     "id": "j325",
@@ -4698,6 +5895,16 @@
         "Battleship Grey|XS": 121778,
         "Black|XS": 121779,
         "Black Charcoal Heather|XS": 121780
+      },
+      "lead": {
+        "production_days": 3.8,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "mens",
@@ -4709,7 +5916,51 @@
       "Zip-through cadet collar with chin guard",
       "Front zippered pockets"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Dress Blue Navy": "mms75_white",
+          "Battleship Grey": "mms75_white",
+          "Black": "mms75_white",
+          "Black Charcoal Heather": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b205465ade0493ebc0fec48",
+          "variants": {
+            "Battleship Grey|2XL": 121750,
+            "Black|2XL": 121751,
+            "Black Charcoal Heather|2XL": 121752,
+            "Dress Blue Navy|2XL": 121753,
+            "Battleship Grey|3XL": 121754,
+            "Black|3XL": 121755,
+            "Black Charcoal Heather|3XL": 121756,
+            "Dress Blue Navy|3XL": 121757,
+            "Battleship Grey|4XL": 121758,
+            "Black|4XL": 121759,
+            "Black Charcoal Heather|4XL": 121760,
+            "Dress Blue Navy|4XL": 121761,
+            "Battleship Grey|L": 121762,
+            "Black|L": 121763,
+            "Black Charcoal Heather|L": 121764,
+            "Dress Blue Navy|L": 121765,
+            "Battleship Grey|M": 121766,
+            "Black|M": 121767,
+            "Black Charcoal Heather|M": 121768,
+            "Battleship Grey|S": 121770,
+            "Black|S": 121771,
+            "Black Charcoal Heather|S": 121772,
+            "Battleship Grey|XL": 121774,
+            "Black|XL": 121775,
+            "Black Charcoal Heather|XL": 121776,
+            "Dress Blue Navy|XL": 121777,
+            "Battleship Grey|XS": 121778,
+            "Black|XS": 121779,
+            "Black Charcoal Heather|XS": 121780
+          }
+        }
+      }
+    }
   },
   {
     "id": "mm7200",
@@ -4802,6 +6053,16 @@
         "Townsend Green|XS": 121272,
         "Deep Black|3XL": 121273,
         "Townsend Green|3XL": 121274
+      },
+      "lead": {
+        "production_days": 3.9,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "gender": "mens",
@@ -4812,7 +6073,36 @@
       "Black molded zipper",
       "Cropped collar"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Deep Black": "mms75_white",
+          "Townsend Green": "mms75_white"
+        },
+        "printify": {
+          "product_id": "6b205478902a8c9e29053415",
+          "variants": {
+            "Deep Black|2XL": 121259,
+            "Townsend Green|2XL": 121260,
+            "Deep Black|4XL": 121261,
+            "Townsend Green|4XL": 121262,
+            "Deep Black|L": 121263,
+            "Townsend Green|L": 121264,
+            "Deep Black|M": 121265,
+            "Townsend Green|M": 121266,
+            "Deep Black|S": 121267,
+            "Townsend Green|S": 121268,
+            "Deep Black|XL": 121269,
+            "Townsend Green|XL": 121270,
+            "Deep Black|XS": 121271,
+            "Townsend Green|XS": 121272,
+            "Deep Black|3XL": 121273,
+            "Townsend Green|3XL": 121274
+          }
+        }
+      }
+    }
   },
   {
     "id": "aa9410",
@@ -4911,6 +6201,16 @@
         "White|XL": 272347,
         "White|M": 272348,
         "White|2XL": 272350
+      },
+      "lead": {
+        "production_days": 4.2,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
       }
     },
     "fixed_logo": {
@@ -4935,6 +6235,66 @@
       "Side seams",
       "Tear away label"
     ],
-    "desc_source": "printify"
+    "desc_source": "printify",
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Black": "mms75_white",
+          "Bone": "mms75_red_black",
+          "Brown": "mms75_white",
+          "Gravel": "mms75_red_black",
+          "Lieutenant": "mms75_white",
+          "Sea Blue": "mms75_white",
+          "White": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b205480caea1235430321f9",
+          "variants": {
+            "Bone|S": 272266,
+            "Black|L": 272269,
+            "Black|2XL": 272271,
+            "Brown|S": 272275,
+            "Black|S": 272276,
+            "Black|3XL": 272279,
+            "Bone|3XL": 272280,
+            "Gravel|M": 272282,
+            "Bone|M": 272283,
+            "Brown|L": 272284,
+            "Gravel|3XL": 272285,
+            "Lieutenant|XL": 272291,
+            "Black|M": 272293,
+            "Bone|2XL": 272294,
+            "Brown|3XL": 272295,
+            "Lieutenant|S": 272296,
+            "Sea Blue|S": 272301,
+            "Black|XL": 272303,
+            "Brown|2XL": 272306,
+            "Lieutenant|M": 272309,
+            "White|S": 272321,
+            "Bone|L": 272324,
+            "Brown|XL": 272326,
+            "Gravel|XL": 272328,
+            "Sea Blue|3XL": 272330,
+            "White|3XL": 272331,
+            "Bone|XL": 272332,
+            "Gravel|S": 272333,
+            "Lieutenant|L": 272334,
+            "Sea Blue|M": 272335,
+            "White|L": 272336,
+            "Brown|M": 272337,
+            "Gravel|2XL": 272339,
+            "Lieutenant|3XL": 272340,
+            "Sea Blue|XL": 272341,
+            "Gravel|L": 272342,
+            "Lieutenant|2XL": 272344,
+            "Sea Blue|2XL": 272345,
+            "Sea Blue|L": 272346,
+            "White|XL": 272347,
+            "White|M": 272348,
+            "White|2XL": 272350
+          }
+        }
+      }
+    }
   }
 ]

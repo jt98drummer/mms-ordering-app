@@ -12,7 +12,7 @@ Regression this prevents: fulfillment used to send {"type":"default"} with no
 position, so Printful auto-fitted the logo to the whole print area — a 12" tee
 print where the preview showed 7.7".
 """
-import os, sys, json
+import os, re, sys, json
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("PRINTFUL_MODE", "dry")
@@ -29,8 +29,11 @@ def check(label, ok, detail=""):
         FAILS.append(label)
 
 
-CAT = {i["id"]: i for i in json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json"),
-                                          encoding="utf-8"))}
+# Every item as it is sold in the logo edition in force (standard, or the 75th-
+# anniversary logos during 2027): its own logos and its own frozen print boxes.
+CAT = {i["id"]: branding.for_edition(i) for i in json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json"),
+                                                               encoding="utf-8"))}
+print("logo edition:", branding.EDITION)
 
 captured = []
 printful.create_order = lambda items, r, external_id=None: (captured.extend(items), (0, {"mode": "dry"}))[1]
@@ -73,7 +76,23 @@ for iid, item in sorted(CAT.items()):
                   f.get("url", "").endswith(branding.LOGOS[logo]["file"]))
             check(tag + " logo contrasts the garment",
                   branding.logo_contrast(color, logo, branding.item_hex(item, color))
-                  >= branding.MIN_CONTRAST)
+                  >= branding.min_contrast(logo))
+            check(tag + " logo belongs to the edition being sold", logo in branding.EDITIONS[branding.EDITION])
+            # the print box was frozen for THIS artwork's shape (a box made for the other
+            # edition's logo would stretch it or print it at another size than previewed)
+            pos = f.get("position") or {}
+            if pos.get("width") and pos.get("height"):
+                box = pos["width"] / float(pos["height"])
+                want_shape = branding.aspect(logo)
+                if "/rot/" in f.get("url", ""):
+                    want_shape = 1 / want_shape
+                check(tag + " print box has the logo's own shape",
+                      abs(box / want_shape - 1) < 0.02, "box %.3f vs logo %.3f" % (box, want_shape))
+            # the picture the shopper saw for exactly this colour + logo exists
+            slug = re.sub(r"[^a-z0-9]+", "-", color.lower()).strip("-")
+            check(tag + " has its own preview picture",
+                  any(os.path.exists(os.path.join(config.BASE_DIR, "assets", "products", "variants",
+                                                  "%s__%s__%s.%s" % (iid, slug, logo, ext))) for ext in ("png", "jpg")))
             if item.get("decoration") == "embroidery":
                 opts = {o["id"]: o["value"] for o in captured[0].get("options", [])}
                 want_id = pf.get("thread_option") or "thread_colors"

@@ -84,6 +84,35 @@ rest = Image.new("L", ours.size, 255)
 for key, (x, base, size, _w) in card_render.FIELDS.items():
     rest.paste(0, (int((x - 2) * PT), int((base - size) * PT), int(card_render.TEXT_MAX_X * PT), int((base + size * 0.35) * PT)))
 rest.paste(0, (qr_px[0] - 3, qr_px[1] - 3, qr_px[2] + 3, qr_px[3] + 3))
+# A logo edition (the 75th-anniversary logo, 2027 only) swaps the logo in the top-left and
+# nothing else. Its box is taken from marketing's own file; the new logo must be the
+# designer's artwork, scaled only, starting at the same corner.
+import branding, gen_card_art                                          # noqa: E402
+ED = branding.EDITION
+print("logo edition:", ED)
+if ED != "standard":
+    lx0, ly0, lx1, ly1 = gen_card_art.logo_box()
+    art = Image.open(os.path.join(HERE, "assets", "print", gen_card_art.EDITION_LOGOS[ED])).convert("RGBA")
+    art = art.crop(art.getbbox())
+    lw = round((lx1 - lx0) * gen_card_art.EDITION_LOGO_SCALE * PT)
+    lh = round(lw * art.height / art.width)
+    at = (round(lx0 * PT), round(ly0 * PT))
+    # everything the old or the new logo can cover (the old box + 1.5 pt, and the new art)
+    area = (int((lx0 - 1.5) * PT), int((ly0 - 1.5) * PT),
+            max(int((lx1 + 1.5) * PT) + 1, at[0] + lw), max(int((ly1 + 1.5) * PT) + 1, at[1] + lh))
+    rest.paste(0, area)
+    want_logo = Image.new("RGB", (area[2] - area[0], area[3] - area[1]), (255, 255, 255))
+    small = art.resize((lw, lh), Image.LANCZOS)
+    want_logo.paste(small, (at[0] - area[0], at[1] - area[1]), small)
+    logo_off = ImageChops.difference(ours.crop(area).convert("RGB"), want_logo).convert("L")
+    check("the %s logo on the front is the designer's file, scaled only, where the logo sits" % ED,
+          logo_off.point(lambda v: 255 if v > 8 else 0).getbbox(), None)
+    check("...the same shape as the designer's file (no stretching)", abs(lw / lh - art.width / art.height) < 0.01, True)
+    name_top = (card_render.FIELDS["name"][1] - card_render.FIELDS["name"][2] * 0.72) * PT
+    check("...clear of the name below it and the QR beside it",
+          (at[1] + lh < name_top - 6 * PT, at[0] + lw < card_render.TEXT_MAX_X * PT), (True, True))
+    check("...and the standard front is still marketing's logo (for 2028)",
+          os.path.exists(os.path.join(HERE, "assets", "cards", "front_blank.png")), True)
 untouched = ImageChops.multiply(ImageChops.difference(ours, theirs).convert("L"), rest)
 check("everything else on the front is marketing's file unchanged", untouched.point(lambda v: 255 if v > 8 else 0).getbbox(), None)
 

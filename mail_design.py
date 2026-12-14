@@ -45,7 +45,11 @@ CHIPS = {
 }
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOGO_FILE = os.path.join(HERE, "assets", "print", "mms_red_black.png")
+# The logo at the top of every email follows the store's logo edition (branding.EDITION):
+# the 75th-anniversary logo during 2027, the standard MMS logo otherwise.
+import branding                                                    # noqa: E402
+LOGO_FILE = os.path.join(HERE, "assets", "print",
+                         {"75th": "mms75_red_black.png"}.get(branding.EDITION, "mms_red_black.png"))
 
 
 def esc(s):

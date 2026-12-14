@@ -18,6 +18,17 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(BASE, "assets")
 CARDS = os.path.join(ASSETS, "cards")
 BLANK = os.path.join(CARDS, "front_blank.png")
+
+
+def blank_path(edition=None):
+    """The front design for a logo edition: marketing's design as it is (standard),
+    or the same design with that edition's logo in the logo's place
+    (front_blank_<edition>.png, made by gen_card_art.py)."""
+    if edition is None:
+        import branding
+        edition = branding.EDITION
+    p = os.path.join(CARDS, "front_blank_%s.png" % edition)
+    return p if edition != "standard" and os.path.exists(p) else BLANK
 FONT = os.path.join(ASSETS, "fonts", "Raleway-Variable.ttf")   # Raleway (SIL Open Font License)
 
 DPI = 600                                   # artwork resolution
@@ -94,7 +105,7 @@ def render_front_art(emp):
     """The personalized front at 600 dpi, bleed included (2250 x 1350): what gets printed."""
     global _blank
     if _blank is None:
-        _blank = Image.open(BLANK).convert("RGB")
+        _blank = Image.open(blank_path()).convert("RGB")
     img = _blank.copy()
     d = ImageDraw.Draw(img)
     for key in ("name", "title", "email", "phone"):

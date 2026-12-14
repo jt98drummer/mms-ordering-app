@@ -27,6 +27,11 @@ os.environ.setdefault("GELATO_MODE", "dry")
 os.environ.setdefault("PRINTFUL_MODE", "dry")
 
 import app, budget, config, gelato                                # noqa: E402
+# Offline: a test never asks a vendor for shipping speeds or production times (each test
+# that needs them puts its own stand-in in place).
+import printful as _pf_offline, printify as _py_offline              # noqa: E402
+_pf_offline.shipping_rates = lambda items, rcpt: (0, {"error": "offline test"})
+_py_offline.production_days = lambda bp, pp, fallback=None: fallback
 
 c = app.app.test_client()
 FAILS = []
@@ -45,7 +50,9 @@ SHIP = {"firstName": "J", "lastName": "T", "addressLine1": "1501 42nd St",
 CTX = {"purpose": "Sales \u2013 Customer visit / gift", "recipient": "ACME", "justification": "why"}
 CARD = {"type": "card", "name": "Jane Doe", "title": "AE", "email": "j@x", "phone": "5", "qty": 250}
 DOC = {"type": "doc", "id": "doc1", "qty": 25}
-TEE = {"type": "swag", "id": "ap3", "color": "Navy", "size": "L", "qty": 1, "logo": "white"}
+# the logo the store offers for this colour today (standard or 75th-anniversary edition)
+TEE = {"type": "swag", "id": "ap3", "color": "Navy", "size": "L", "qty": 1,
+       "logo": app.branding.item_logo_options(app.SWAG_BY_ID["ap3"], "Navy")[0]}
 
 # Real live-quote shipment methods (2026-11-16).
 LIVE_METHODS = [
