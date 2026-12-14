@@ -90,6 +90,123 @@ st, res = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "J"
 check("Printful: a clear rejection stays a rejection (not looked up as a success)", (st, LOOKUPS), (400, []))
 (config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, urllib.request.urlopen, printful._req, printful.store_id) = _saved
 
+print("\n=== LIVE PRINTFUL ORDERS ARE REALLY SUBMITTED (STEPH'S ORDER STAYED A DRAFT) ===")
+# 2026-12-14: with PRINTFUL_MODE=live, Steph's can cooler was created as a DRAFT while
+# the store and the receipt said "placed". `confirm` was sent in the JSON body, but it
+# is a QUERY parameter. And looking an order up by our number needs the store header.
+_saved = (config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, urllib.request.urlopen, printful.store_id)
+config.PRINTFUL_API_KEY = "test-key"
+printful.store_id = lambda: "17"
+SEEN = []
+
+
+class _Resp:
+    def __init__(self, status, body):
+        self.status, self._b = status, json.dumps(body).encode("utf-8")
+
+    def read(self):
+        return self._b
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _pf(script):
+    def urlopen(req, timeout=None):
+        path = req.full_url.replace(printful.API, "")
+        SEEN.append((req.get_method(), path, req.get_header("X-pf-store-id")))
+        r = script(req.get_method(), path)
+        if isinstance(r, Exception):
+            raise r
+        return _Resp(*r)
+    return urlopen
+
+
+def _http(code, body):
+    import urllib.error, io
+    return urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(json.dumps(body).encode("utf-8")))
+
+
+DRAFT = {"id": 501, "external_id": "SWAG-L1", "status": "draft", "costs": {"total": "8.82"}}
+PENDING = dict(DRAFT, status="pending")
+
+config.PRINTFUL_MODE = "live"
+SEEN.clear()
+urllib.request.urlopen = _pf(lambda m, p: (200, {"result": PENDING}))
+st, res = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "J"}, external_id="SWAG-L1")
+check("live: the order is created WITH ?confirm=true (a query parameter, not a body field)",
+      (SEEN[0][:2], st, res["result"]["status"]), (("POST", "/orders?confirm=true"), 200, "pending"))
+check("live: an order Printful already submitted is not confirmed a second time", len(SEEN), 1)
+
+SEEN.clear()
+urllib.request.urlopen = _pf(lambda m, p: (200, {"result": DRAFT}) if p.startswith("/orders?")
+                             else (200, {"result": PENDING}))
+st, res = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "J"}, external_id="SWAG-L1")
+check("live: Printful still answers 'draft' -> the store confirms it (POST /orders/501/confirm)",
+      ([x[:2] for x in SEEN], st, res["result"]["status"]),
+      ([("POST", "/orders?confirm=true"), ("POST", "/orders/501/confirm")], 200, "pending"))
+check("live: the confirm call names the store", SEEN[1][2], "17")
+
+SEEN.clear()
+urllib.request.urlopen = _pf(lambda m, p: (200, {"result": DRAFT}) if m == "POST" and p.startswith("/orders?")
+                             else _http(400, {"error": {"message": "Card declined"}}) if p.endswith("/confirm")
+                             else (200, {"result": DRAFT}))
+st, res = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "J"}, external_id="SWAG-L1")
+check("live: confirm refused and the order is still a draft -> NOT placed, with Printful's reason",
+      (st, app._vendor_ok(st, res), "draft" in res.get("error", ""), "Card declined" in res.get("error", "")),
+      (502, False, True, True))
+
+SEEN.clear()
+urllib.request.urlopen = _pf(lambda m, p: (200, {"result": DRAFT}) if m == "POST" and p.startswith("/orders?")
+                             else socket.timeout("timed out") if p.endswith("/confirm")
+                             else (200, {"result": PENDING}))
+st, res = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "J"}, external_id="SWAG-L1")
+check("live: no reply to the confirm, but Printful shows it submitted -> placed (looked up, not guessed)",
+      (st, res["result"]["status"], SEEN[-1][:2]), (200, "pending", ("GET", "/orders/501")))
+
+SEEN.clear()
+urllib.request.urlopen = _pf(lambda m, p: (200, {"result": dict(DRAFT, status="failed")}))
+st, res = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "J"}, external_id="SWAG-L1")
+check("live: an order Printful marks 'failed' is NOT placed", (st, app._vendor_ok(st, res)), (502, False))
+
+SEEN.clear()
+urllib.request.urlopen = _pf(lambda m, p: socket.timeout("timed out") if m == "POST"
+                             else (200, {"result": DRAFT}) if p == "/orders/@SWAG-L2" else (200, {"result": PENDING}))
+st, res = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "J"}, external_id="SWAG-L2")
+check("live: slow create, found as a draft by our order number -> confirmed, placed",
+      (st, res.get("recovered") is not None, res["result"]["status"]), (200, True, "pending"))
+check("live: the lookup by our order number sends the store id (without it Printful says 'not found')",
+      [x for x in SEEN if x[1] == "/orders/@SWAG-L2"][0][2], "17")
+
+config.PRINTFUL_MODE = "draft"
+SEEN.clear()
+urllib.request.urlopen = _pf(lambda m, p: (200, {"result": DRAFT}))
+st, res = printful.create_order([{"variant_id": 1, "quantity": 1}], {"name": "J"}, external_id="SWAG-D1")
+check("draft mode: created as a draft, never confirmed (no charge)",
+      ([x[:2] for x in SEEN], st, res["result"]["status"]), ([("POST", "/orders")], 200, "draft"))
+SEEN.clear()
+urllib.request.urlopen = _pf(lambda m, p: (200, {"result": []}))
+printful._req("GET", "/products/71")
+check("catalog calls are unchanged (no store header added)", SEEN[0][2], None)
+(config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, urllib.request.urlopen, printful.store_id) = _saved
+
+print("\n=== TEST ROUTING: ONE PERSON'S APPROVALS TO SOMEONE ELSE (APPROVER_OVERRIDES) ===")
+_ov = dict(config.APPROVER_OVERRIDES)
+EMP = {"email": "Tester@mms.com", "role": config.ROLE_EMPLOYEE, "manager_email": "realboss@mms.com"}
+config.APPROVER_OVERRIDES.clear()
+check("no override: an employee's approver is their Microsoft 365 manager", app.approver_for(EMP), "realboss@mms.com")
+config.APPROVER_OVERRIDES.update({"tester@mms.com": "standin@mms.com"})
+check("override set: that person's requests go to the stand-in (email case ignored)",
+      app.approver_for(EMP), "standin@mms.com")
+check("override set: everyone else is unchanged",
+      app.approver_for(dict(EMP, email="other@mms.com")), "realboss@mms.com")
+check("/health says an override is on, so it isn't forgotten",
+      c.get("/health").get_json().get("approver_overrides"), 1)
+config.APPROVER_OVERRIDES.clear(); config.APPROVER_OVERRIDES.update(_ov)
+
 _saved = (config.GELATO_MODE, config.GELATO_API_KEY, gelato._post)
 config.GELATO_MODE, config.GELATO_API_KEY = "draft", "test-key"
 CALLS = []

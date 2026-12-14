@@ -1640,6 +1640,9 @@ def _fulfill_others(order, groups):
             st, _res = printful.create_order(pf_items, rcpt, external_id=order["oid"],
                                              **({"shipping": speed} if speed and speed != "STANDARD" else {}))
             order["printful_result"] = {"status": st, "line_items": len(pf_items)}
+            _pfo = (_res or {}).get("result") if isinstance(_res, dict) else None
+            if isinstance(_pfo, dict):        # Printful's own order id + state, for the audit trail
+                order["printful_result"].update({"id": _pfo.get("id"), "pf_status": _pfo.get("status")})
             if isinstance(_res, dict) and _res.get("recovered"):
                 order["printful_result"]["recovered"] = _res.get("first_reply")
             if not _vendor_ok(st, _res):
@@ -2037,7 +2040,7 @@ def health():
                             "printify": {"mode": config.PRINTIFY_MODE, "key": bool(config.PRINTIFY_API_KEY),
                                          "shop": bool(config.PRINTIFY_SHOP_ID)}},
                    stripe=bool(config.STRIPE_SECRET_KEY), anniversary_emails=config.ANNIV_EMAILS,
-                   mail_mode=config.MAIL_MODE)
+                   mail_mode=config.MAIL_MODE, approver_overrides=len(config.APPROVER_OVERRIDES))
 
 
 # ---------------- checkout: BUSINESS CARDS (company card only) ----------------
@@ -2218,6 +2221,8 @@ def approver_for(u):
     NOTIFY_EMAIL; a manager escalates to ESCALATION_EMAIL. Never the person
     themselves: if the first choice is them, the next one that isn't."""
     me = (u.get("email") or "").strip().lower()
+    if config.APPROVER_OVERRIDES.get(me):          # test routing set in Render (see config)
+        return config.APPROVER_OVERRIDES[me]
     if u.get("role", config.DEFAULT_ROLE) == config.ROLE_MANAGER:
         cands = [config.ESCALATION_EMAIL, config.NOTIFY_EMAIL]
     else:

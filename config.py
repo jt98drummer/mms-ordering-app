@@ -103,6 +103,17 @@ ESCALATION_EMAIL  = _get("ESCALATION_EMAIL", NOTIFY_EMAIL)
 APPROVAL_BACKUP_EMAILS = set(e.strip().lower() for e in
     _get("APPROVAL_BACKUP_EMAILS", "").split(",") if e.strip())
 
+# Test routing (Jayce, 2026-12-14): send ONE person's approval requests to someone
+# other than their Microsoft 365 manager, without touching Entra. Comma-separated
+# "orderer=approver" pairs, e.g. "a@mmsinconline.com=b@mmsinconline.com". /health
+# shows how many are set; delete it after the test. Never routes to the orderer.
+APPROVER_OVERRIDES = {}
+for _pair in _get("APPROVER_OVERRIDES", "").split(","):
+    if "=" in _pair:
+        _who, _to = (x.strip().lower() for x in _pair.split("=", 1))
+        if _who and _to and _who != _to:
+            APPROVER_OVERRIDES[_who] = _to
+
 # --- Roles / tiers ---
 ROLE_MANAGER, ROLE_FSE, ROLE_EMPLOYEE = "manager", "fse", "employee"
 PRIVILEGED_ROLES = (ROLE_MANAGER, ROLE_FSE)           # less-restricted swag tier

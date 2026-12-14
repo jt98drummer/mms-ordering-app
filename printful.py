@@ -2,8 +2,10 @@
 Minimal Printful API client (Orders API v1) for ALL apparel (print + embroidery).
 Key from env (PRINTFUL_API_KEY). Mode dry|draft|live mirrors gelato.py:
   dry   -> build payload, no API call
-  draft -> create order with confirm=false (not fulfilled/charged)
-  live  -> confirm=true (submitted for fulfillment)
+  draft -> create the order as a DRAFT (not fulfilled, not charged)
+  live  -> create it with ?confirm=true, and if Printful still holds it as a draft,
+           confirm it (POST /orders/{id}/confirm). A live order that is still a draft
+           (or failed) afterwards is reported as NOT placed, never as placed.
 """
 import json, urllib.request, urllib.error
 import config
@@ -18,11 +20,19 @@ def _headers():
         h["X-PF-Store-Id"] = str(config.PRINTFUL_STORE_ID)
     return h
 
-def _req(method, path, payload=None):
+def _req(method, path, payload=None, timeout=40):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    req = urllib.request.Request(API + path, data=data, headers=_headers(), method=method)
+    hdrs = _headers()
+    # Order endpoints are per store. Without the store header Printful answers
+    # "Order not found!" for a lookup by OUR order number (/orders/@<oid>) even when
+    # the order exists (seen live 2026-12-14), which silently broke recover().
+    if path.startswith("/orders") and "X-PF-Store-Id" not in hdrs:
+        sid = store_id()
+        if sid:
+            hdrs["X-PF-Store-Id"] = sid
+    req = urllib.request.Request(API + path, data=data, headers=hdrs, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=40) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         return e.code, {"error": e.read().decode("utf-8", "ignore")}
@@ -33,7 +43,7 @@ _store_cache = {"id": None}
 
 def stores():
     """List stores on the account (needs stores_list/read)."""
-    return _req("GET", "/stores")
+    return _req("GET", "/stores")              # not "/orders...": never asks for the store id
 
 def store_id():
     """Resolve the store id: env override, else first store on the account (cached)."""
@@ -97,7 +107,10 @@ def create_order(items, recipient, external_id=None, shipping=None):
         return 0, {"mode": "dry", "note": "No Printful call made.", "items": items}
     if not config.PRINTFUL_API_KEY:      # draft/live with no key must FAIL, never pass as a dry run
         return 0, {"error": "PRINTFUL_API_KEY is not set, so nothing was sent to Printful"}
-    payload = {"recipient": recipient, "items": items, "confirm": (mode == "live")}
+    # `confirm` is a QUERY parameter of POST /orders (Printful API docs). It used to
+    # be sent in the JSON body, where Printful ignores it: the first live order
+    # (Steph's, 2026-12-14) was created as a draft while the store said "placed".
+    payload = {"recipient": recipient, "items": items}
     if external_id:
         payload["external_id"] = str(external_id)
     if shipping:
@@ -108,10 +121,11 @@ def create_order(items, recipient, external_id=None, shipping=None):
         hdrs["X-PF-Store-Id"] = sid
     import urllib.request, urllib.error
     try:
-        req = urllib.request.Request(API + "/orders", data=json.dumps(payload).encode("utf-8"),
+        path = "/orders?confirm=true" if mode == "live" else "/orders"
+        req = urllib.request.Request(API + path, data=json.dumps(payload).encode("utf-8"),
                                      headers=hdrs, method="POST")
         with urllib.request.urlopen(req, timeout=ORDER_TIMEOUT) as r:
-            return r.status, json.loads(r.read().decode("utf-8"))
+            return _submitted(r.status, json.loads(r.read().decode("utf-8")))
     except urllib.error.HTTPError as e:
         st, res = e.code, {"error": e.read().decode("utf-8", "ignore")}
     except Exception as e:
@@ -119,9 +133,48 @@ def create_order(items, recipient, external_id=None, shipping=None):
     if external_id and _maybe_created(st, res):
         found = recover(external_id)
         if found:
-            return 200, {"result": found, "recovered": True,
-                         "first_reply": {"status": st, "error": str((res or {}).get("error"))[:300]}}
+            return _submitted(200, {"result": found, "recovered": True,
+                                    "first_reply": {"status": st, "error": str((res or {}).get("error"))[:300]}})
     return st, res
+
+
+# A live order in one of these states is NOT on its way to being made.
+NOT_SUBMITTED = ("draft", "failed", "canceled", "cancelled")
+
+
+def confirm_order(order_id):
+    """Submit a draft for fulfillment. Printful charges the store's card at this point."""
+    return _req("POST", "/orders/%s/confirm" % order_id, timeout=ORDER_TIMEOUT)
+
+
+def _submitted(st, res):
+    """Live mode: make sure the order Printful made is really submitted for
+    fulfillment. A draft is confirmed; when the confirm reply is unclear the order is
+    looked up. Still a draft (or failed / canceled) -> (502, error), so the store
+    reports it as NOT placed. Other modes pass through unchanged."""
+    if config.PRINTFUL_MODE != "live" or st not in (200, 201) or not isinstance(res, dict) \
+            or not isinstance(res.get("result"), dict):
+        return st, res
+    o = res["result"]
+    why = ""
+    if (o.get("status") or "").lower() == "draft" and o.get("id"):
+        cst, cres = confirm_order(o["id"])
+        co = cres.get("result") if isinstance(cres, dict) else None
+        if cst in (200, 201) and isinstance(co, dict):
+            o = co
+        else:
+            why = str((cres or {}).get("error") if isinstance(cres, dict) else cres)[:300]
+            gst, gres = _req("GET", "/orders/%s" % o["id"])
+            if gst == 200 and isinstance(gres, dict) and isinstance(gres.get("result"), dict):
+                o = gres["result"]
+    status = (o.get("status") or "").lower()
+    if status in NOT_SUBMITTED:
+        return 502, {"error": "Printful order %s is '%s', not submitted for fulfillment%s"
+                              % (o.get("id"), status, (": " + why) if why else ""),
+                     "result": o}
+    out = dict(res)
+    out["result"] = o
+    return st, out
 
 def shipping_rates(items, recipient):
     """Printful's shipping choices for these items to this address. No order is

@@ -65,6 +65,54 @@ Built for Jayce's two asks of 2026-12-14 (all 8 suites pass in BOTH logo edition
   disallows everything. ⏸️ Custom domain / Azure: parked by Jayce ("ignore the domains for now"). He does
   NOT want an mmsinconline.com subdomain; he wants a separate, clearly-internal MMS domain.
 
+### ⚠️ Steph's live order, approved 2026-12-14 21:40 UTC: only Printify went through
+- **Gelato refused**: "To be able to place an order please complete the company information in the
+  portal." The marketing@ Gelato account's Company page (https://dashboard.gelato.com/company-info) had
+  no company name, billing address, billing email or support email. Draft orders never needed it; live
+  orders do. Once Jayce fills it in, the cards + line cards have to be ordered again (the failed part
+  is not retried by itself).
+- **Printful stayed a DRAFT** (order 195793723, $8.82) while the store and accounting's receipt said
+  "placed". Cause: `confirm` was sent in the JSON body, but it is a QUERY parameter of POST /orders.
+  Every live Printful order would have done this. Fixed: `?confirm=true`, then
+  `printful._submitted()` confirms a draft via POST /orders/{id}/confirm, looks the order up when the
+  reply is unclear, and reports draft / failed / canceled as NOT placed (502). Also `_req` now sends
+  `X-PF-Store-Id` on /orders paths: without it a lookup by OUR order number (/orders/@oid) is a 404
+  even when the order exists, so `recover()` never worked for Printful. 11 new checks in
+  test_launch_safety.py.
+- **Printify** order 6b20624418d15012620d3d03 accepted and sending to production: $35.74 + $5.79 +
+  **$2.50 sales tax** = $44.03. The store and the receipt showed no Printify tax ($41.53), so
+  accounting's $50.35 receipt understates the real bill (≈$52.85 with Printful confirmed). Printify
+  now charges tax (billing state moved to IA); the store needs a Printify tax figure before checkout.
+
+- Jayce will NOT confirm Printful drafts by hand ("that's against the entire point"): after a manager
+  approves, the store must send the order straight into production. That is what `_submitted()` does.
+  Steph's draft 195793723 stays unconfirmed (uncharged); Jayce reorders the can cooler after the deploy.
+- **`APPROVER_OVERRIDES`** (new, test only): "orderer=approver" pairs in Render send one person's
+  requests to a stand-in instead of their Microsoft 365 manager (`approver_for`). /health shows
+  `approver_overrides: N`. Used for Jayce's own test order with a colleague standing in as his manager
+  (he previews as Employee). Delete it from Render after the test.
+
+### STATE 2026-12-14 ~21:30 UTC: THE SITE IS LIVE (all three vendors `live`, email test mode off)
+- Build `9c02956` is deployed. `/health`: gelato / printful / printify all `live` with keys. Any order
+  placed or approved on the site now is REAL and charged. Local scripts must stay read-only (quotes,
+  estimates, GETs); never call a vendor `create_order` from a dev machine.
+- **Steph's real test order is WAITING for her manager's approval** (nothing is at any vendor until then):
+  `PRNT-20261214-212630-489` (25 cards + 5 copies of the IA-NE-IL line list, Gelato, Expedited, $26.34)
+  and `SWAG-20261214-212633-963` (can cooler, Printful $3.49 + $5.09 + $0.24 tax; Mercer+Mettle polo
+  Night Navy 3XL, Printify $35.74 + $5.79), group `APRV-20261214-212633-963`, total $76.69.
+  After approval: check all three dashboards against the receipt (Gelato = a real order, not Draft;
+  Printful = in fulfilment; Printify = In production, not On hold).
+- Checked 2026-12-14 against the DEPLOYED site: Printful accepts all 94 75th-logo combinations
+  (`tools/check_printful_combos.py`, 0 refused). Gelato prices a document in tiers: 1-5 copies cost the
+  same ($9.20), 10 = $10.81, 25 = $17.50, so "5 copies" and "1 copy" showing the same print price is right.
+- **The Mercer+Mettle polo (mm1014) is EMBROIDERED** (Printify placeholder `front_left_chest`,
+  decoration `embroidery`, area 1200x1050 px = 4.0 x 3.5 in). The 75th logo stitches at 4.0 x 1.5 in:
+  "75 YEARS" letters 0.28 in tall, letter strokes 0.051 in, but the two side rules are only 0.037 in
+  thick and look broken in Printify's own preview. Steph's polo is the proof; the same provider also
+  offers `front_left_chest_dtf` (printed) if the stitching disappoints. The logo itself must not be altered.
+- If the store is not launching straight after the test, set the three modes back to `draft`: while
+  live, FSEs and managers can place real orders with no approval.
+
 ### Going live for Steph's real test order (Jayce, in this order)
 1. Render -> Manual Deploy. Then `/health` shows all three vendors `draft` with keys.
 2. Printify billing state MN -> IA. Entra: Steph's manager set on her profile, her role Employee/unset.
