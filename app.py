@@ -211,8 +211,48 @@ def _log_row(order, gstatus, gid):
                     order.get("recipient_ctx", ""), order.get("justification", ""),
                     order["status"], order.get("approver", ""), config.GELATO_MODE, gstatus, gid])
 
+# The cart's State box is free text. Printful refuses anything but the two-letter code
+# ("Iowa" -> 400 "state and ZIP code don't match", 2026-12-14: it blocked a whole test
+# checkout), so every address is normalised here, for every vendor.
+US_STATES = {
+    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA", "colorado": "CO",
+    "connecticut": "CT", "delaware": "DE", "district of columbia": "DC", "washington dc": "DC", "florida": "FL",
+    "georgia": "GA", "hawaii": "HI", "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA",
+    "kansas": "KS", "kentucky": "KY", "louisiana": "LA", "maine": "ME", "maryland": "MD", "massachusetts": "MA",
+    "michigan": "MI", "minnesota": "MN", "mississippi": "MS", "missouri": "MO", "montana": "MT",
+    "nebraska": "NE", "nevada": "NV", "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM",
+    "new york": "NY", "north carolina": "NC", "north dakota": "ND", "ohio": "OH", "oklahoma": "OK",
+    "oregon": "OR", "pennsylvania": "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD",
+    "tennessee": "TN", "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA", "washington": "WA",
+    "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY", "puerto rico": "PR",
+}
+_STATE_CODES = set(US_STATES.values())
+
+
+def _us_state(s):
+    """'Iowa', 'iowa', 'IA', 'Ia.' -> 'IA'. Anything else is returned as typed."""
+    t = re.sub(r"[.\s]+", " ", str(s or "")).strip()
+    if t.replace(" ", "").upper() in _STATE_CODES:
+        return t.replace(" ", "").upper()
+    return US_STATES.get(t.lower(), t)
+
+
+def _address_problem(ship):
+    """A message for the shopper when a US address can't be right, else ''."""
+    if (ship.get("country") or "US") != "US":
+        return ""
+    if ship.get("state") and ship["state"] not in _STATE_CODES:
+        return "Please check the state: use its two-letter code, like IA."
+    if ship.get("postCode") and not re.fullmatch(r"\d{5}(-?\d{4})?", ship["postCode"].strip()):
+        return "Please check the ZIP code: it should be 5 digits, like 50309."
+    return ""
+
+
 def _recipient(d):
     nm = (d.get("firstName", "") + " " + d.get("lastName", "")).strip()
+    country = (d.get("country") or "US")[:2].upper()
+    if country == "US":
+        d = dict(d, state=_us_state(d.get("state")))
     return {
         "firstName": (d.get("firstName") or "MMS")[:25], "lastName": (d.get("lastName") or "Team")[:25],
         "companyName": config.COMPANY_NAME[:60],
@@ -1078,6 +1118,18 @@ def _pkg_names(its):
                       " \u00d7%d" % int(i["qty"]) if int(i.get("qty", 1)) > 1 else "") for i in its]
 
 
+def _printful_reason(res):
+    """Printful's own words from an error reply, e.g. 'Recipient: Shipping address state
+    and ZIP code don't match. ...', or ''."""
+    try:
+        err = (res or {}).get("error")
+        d = json.loads(err) if isinstance(err, str) else (res or {})
+        r = d.get("result") if isinstance(d.get("result"), str) else ((d.get("error") or {}).get("message") or "")
+        return str(r or "").strip()
+    except Exception:
+        return ""
+
+
 def _printful_speeds(pf_items, rcpt):
     """Printful's shipping choices for this exact package, cheapest first:
     [{"id", "label", "price", "min", "max", "estimated": False}], or [] when it
@@ -1293,6 +1345,10 @@ def _swag_quote(ship, items, methods=None, strict=False, choice=True):
             k = ((res or {}).get("result") or {}).get("costs") if (st == 200 and isinstance(res, dict)) else None
             if not isinstance(k, dict) or _num(k.get("total"), None) is None:
                 app.logger.warning("Printful estimate failed: %s %s", st, str(res)[:300])
+                why = _printful_reason(res)
+                if st == 400 and why.lower().startswith("recipient"):      # the address, not a hiccup
+                    return None, ("Printful can't ship to this address: %s Nothing was ordered."
+                                  % why.split(":", 1)[-1].strip())
                 return None, ("Printful couldn't give us the exact price for the swag right now, so nothing was "
                               "ordered. Please try again in a minute.")
             part = {"items": c(k.get("subtotal")), "shipping": c(k.get("shipping")),
@@ -2106,6 +2162,8 @@ def quote_print():
     ship, _nm = _recipient(body.get("ship", {}))
     if not ship["addressLine1"] or not ship["city"]:
         return jsonify(ok=False, error="Enter a shipping address to see the price."), 400
+    if _address_problem(ship):
+        return jsonify(ok=False, error=_address_problem(ship)), 400
     raw = [i for i in (body.get("items") or []) if i.get("type") in ("card", "doc")]
     print_lines, _swag, err = _split_cart(raw, u.get("role", config.DEFAULT_ROLE))
     if err:
@@ -2130,6 +2188,8 @@ def quote_swag():
     ship, _nm = _recipient(body.get("ship", {}))
     if not ship["addressLine1"] or not ship["city"] or not ship["postCode"]:
         return jsonify(ok=False, error="enter address below"), 400
+    if _address_problem(ship):
+        return jsonify(ok=False, error=_address_problem(ship)), 400
     raw = [i for i in (body.get("items") or []) if i.get("type") == "swag"]
     _p, swag_items, err = _split_cart(raw, u.get("role", config.DEFAULT_ROLE))
     if err:
@@ -2457,6 +2517,8 @@ def checkout_all():
     ship, nm = _recipient(body.get("ship", {}))
     if not ship["addressLine1"] or not ship["city"]:
         return jsonify(ok=False, error="Please add at least a shipping address line 1 and city."), 400
+    if _address_problem(ship):
+        return jsonify(ok=False, error=_address_problem(ship)), 400
     if payment == "personal" and swag_items and not body.get("ack_not_reimbursable"):
         return jsonify(ok=False,
                        error="Please acknowledge that personal-card swag is NOT reimbursable."), 400

@@ -711,5 +711,43 @@ check("nobody else sees that form", 'action="/actas"' in c.get("/").get_data(as_
 config.ROLE_PREVIEW_EMAILS.clear(); config.ROLE_PREVIEW_EMAILS.update(_saved[0])
 card_profile.profile, app.graph.get_manager_email = _saved[1], _saved[2]
 
+print("\n=== ADDRESSES: A TYPED STATE NAME WORKS FOR EVERY VENDOR ===")
+# 2026-12-14: "Iowa" in the State box made Printful refuse the price check ("state and ZIP
+# code don't match"), and the cart said "try again in a minute", blocking the whole checkout.
+check("state names and codes become the two-letter code",
+      [app._us_state(x) for x in ("Iowa", "iowa", " IOWA ", "IA", "ia", "Ia.", "I.A.", "North Dakota", "district of columbia")],
+      ["IA", "IA", "IA", "IA", "IA", "IA", "IA", "ND", "DC"])
+_r, _ = app._recipient({"addressLine1": "1 Main", "city": "Des Moines", "state": "Iowa", "postCode": "50309"})
+check("the address every vendor gets has the code", _r["state"], "IA")
+_pfi, _rc = app._printful_parts({"_ship": _r}, [])
+check("Printful's recipient gets the code", _rc.get("state_code"), "IA")
+check("a non-US address is left as typed",
+      app._recipient({"addressLine1": "1 Rd", "city": "Toronto", "state": "Ontario", "country": "CA"})[0]["state"], "Ontario")
+check("an unknown state or a bad ZIP gets a clear message, a good address none",
+      [bool(app._address_problem(dict(_r, state="Iowx"))), bool(app._address_problem(dict(_r, postCode="5030"))),
+       app._address_problem(_r), app._address_problem(dict(_r, postCode="50309-1234"))],
+      [True, True, "", ""])
+check("Printful's own words are read from its error reply",
+      app._printful_reason({"error": '{"code":400,"result":"Recipient: Shipping address state and ZIP code don\'t match.","error":{"message":"x"}}'}),
+      "Recipient: Shipping address state and ZIP code don't match.")
+_saved = (config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, printful.estimate_costs, printful.shipping_rates, printful.resolve_variant)
+config.PRINTFUL_MODE, config.PRINTFUL_API_KEY = "draft", "test-key"
+printful.shipping_rates = lambda items, rcpt: (200, {"result": []})
+printful.resolve_variant = lambda *a, **k: 1
+printful.estimate_costs = lambda items, rcpt, **k: (400, {"error": '{"code":400,"result":"Recipient: Shipping address state and ZIP code don\'t match. Enter the correct state or ZIP code."}'})
+_items, _e = app._price_items([pf_line])
+_q, _why = app._swag_quote(_r, _items)
+check("an address Printful refuses says so (not 'try again in a minute')",
+      (_q, "can't ship to this address" in _why, "try again" in _why), (None, True, False))
+printful.estimate_costs = lambda items, rcpt, **k: (500, {"error": "boom"})
+_q, _why = app._swag_quote(_r, _items)
+check("a Printful hiccup still says try again", "try again in a minute" in _why, True)
+config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, printful.estimate_costs, printful.shipping_rates, printful.resolve_variant = _saved
+as_user("addr@mms.com", config.ROLE_MANAGER, "Addr Test")
+r = c.post("/api/quote/swag", json={"items": [pf_line], "ship": dict(SHIP, state="Iowx"), "payment": "company"})
+check("the cart's swag quote refuses an unknown state with the reason", (r.status_code, "two-letter" in (r.get_json() or {}).get("error", "")), (400, True))
+r = c.post("/api/checkout", json={"payment": "company", "items": [pf_line], "context": CTX, "ship": dict(SHIP, state="Iowx")})
+check("checkout refuses an unknown state before anything is ordered", (r.status_code, "two-letter" in (r.get_json() or {}).get("error", "")), (400, True))
+
 print("\n" + ("ALL LAUNCH-SAFETY CHECKS PASSED" if not FAILS else "%d FAILED: %s" % (len(FAILS), FAILS)))
 sys.exit(1 if FAILS else 0)
