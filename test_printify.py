@@ -120,7 +120,11 @@ STATUS = {"seq": []}                      # statuses Printify reports for the or
 
 
 def _status():
-    return 200, {"status": STATUS["seq"].pop(0) if STATUS["seq"] else "on-hold"}
+    st = STATUS["seq"].pop(0) if STATUS["seq"] else "on-hold"
+    if st == "cost-calculation":                    # Printify knows no totals yet
+        return 200, {"status": st}
+    # Once calculated, Printify's record carries its bill (a live receipt waits for it).
+    return 200, {"status": st, "total_price": 3096, "total_shipping": 579, "total_tax": 0}
 
 
 REPLY["/orders/pz-order-1.json"] = _status

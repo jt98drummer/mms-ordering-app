@@ -456,8 +456,7 @@ def build_printful(items, only_ids=None):
         # SAME spec the real order uses (printful_mockups.print_spec) so the
         # storefront image and the printed garment can never disagree.
         placement, position = pm.print_spec(pid, vid, prefer_chest=prefer_chest,
-                                            style=(it.get('printful') or {}).get('print_style'),
-                                            fill=(it.get('printful') or {}).get('print_fill'))
+                                            **pm.spec_kwargs(it.get('printful')))
         logo_key = branding.item_logo_options(it, color)[0]
         rot = (it.get("printful") or {}).get("logo_rotate")
         logo_url = (MOCKUP_LOGO_BASE.rstrip("/") + "/assets/print/" +
@@ -528,9 +527,8 @@ def build_variants(items, only_ids=None):
             vids = list({v for _, v in colvids})
             # SAME spec the real order uses — see printful_mockups.print_spec.
             placement, position = pm.print_spec(pid, vids[0], prefer_chest=emb,
-                                                style=(it.get('printful') or {}).get('print_style'),
-                                                fill=(it.get('printful') or {}).get('print_fill'),
-                                                aspect=branding.aspect(lk))
+                                                aspect=branding.aspect(lk),
+                                                **pm.spec_kwargs(it.get('printful')))
             frozen = (it.get("printful") or {}).get("print_position")
             if it.get("fulfillment") == "printful" and frozen and position != frozen:
                 # The ORDER prints the frozen position: a preview drawn with any other
@@ -659,9 +657,7 @@ def build_printspec(items):
             print("  %s: no variant — skipped" % it["id"]); continue
         prefer = it.get("decoration") == "embroidery" and it.get("category") != "Headwear"
         placement, position = pm.print_spec(pid, vid, prefer_chest=prefer,
-                                            style=pf.get("print_style"),
-                                            fill=pf.get("print_fill"),
-                                            aspect=branding.ASPECTS[ED])
+                                            aspect=branding.ASPECTS[ED], **pm.spec_kwargs(pf))
         if not placement or not position:
             print("  %s: no spec — skipped" % it["id"]); continue
         if ED != "standard":

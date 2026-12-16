@@ -63,6 +63,9 @@ h1,h2,h3,h4{letter-spacing:-.015em}
 .rp a{padding:3px 10px;border-radius:999px;color:#fff;font-weight:700;font-size:11px;transition:background .15s}
 .rp a:hover{background:rgba(255,255,255,.14)}
 .rp a.on{background:var(--gold);color:var(--navy)}
+.rp .rp-off{display:inline;margin:0}
+.rp .rp-off button{border:0;background:transparent;color:#fff;opacity:.6;font-size:15px;line-height:1;padding:2px 8px;cursor:pointer}
+.rp .rp-off button:hover{opacity:1}
 .rp.acting{background:var(--gold);color:var(--navy);padding:2px 3px 2px 0}
 .rp.acting .lbl{opacity:.75;white-space:nowrap}
 .rp.acting .who{white-space:nowrap}

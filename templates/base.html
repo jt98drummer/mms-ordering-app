@@ -22,13 +22,14 @@
       <span class="lbl">approver</span><span class="who">{{ user.manager_email or 'none set in Microsoft 365' }}</span>
       <form method="post" action="/actas"><input type="hidden" name="t" value="{{ actas_t }}"><input type="hidden" name="next" value="{{ p }}"><button name="stop" value="1">Stop</button></form>
     </span>
-    {% elif user and user.can_preview %}
+    {% elif user and user.admin_tools %}
     <span class="rp" aria-label="Role preview (only you see this)">
       <span class="lbl">View as</span>
       {% for r,lbl in [('fse','FSE'),('employee','Employee'),('manager','Manager')] %}
       <a href="/setrole/{{ r }}?next={{ p }}" class="{{ 'on' if user.role==r }}">{{ lbl }}</a>
       {% endfor %}
       {% if user.previewing %}<a class="reset" href="/setrole/reset?next={{ p }}" title="Back to your real role ({{ (user.real_role or user.role)|upper }})">&#8635;</a>{% endif %}
+      {% if not user.dev %}<form method="post" action="/admin/tools" class="rp-off"><input type="hidden" name="t" value="{{ tools_t }}"><input type="hidden" name="next" value="{{ p }}"><button title="Hide the testing tools: see the store as everyone else does">&times;</button></form>{% endif %}
     </span>
     {% endif %}
   </div>
@@ -64,7 +65,7 @@
           <a href="/setrole/employee?next={{ p }}">Employee</a>
         </div>
         <div class="pdev">Act as: <a href="/setuser/manager.test@mmsinconline.com?next={{ p }}">a manager</a> &middot; <a href="/setuser/reset?next={{ p }}">demo user</a></div>{% endif %}
-        {% if user.can_preview and not user.dev and not user.acting_as %}
+        {% if user.admin_tools and not user.dev and not user.acting_as %}
         <form class="actas" method="post" action="/actas">
           <label for="actas-email">Test as another person</label>
           <input id="actas-email" type="email" name="email" placeholder="name@mmsinconline.com" required>
@@ -100,7 +101,7 @@
 
 <footer class="foot"><div class="inner">
   <div class="fl">
-    <img src="{{ site_logo }}" alt="Miller Mechanical Specialties">
+    <img src="{{ site_logo }}" alt="Miller Mechanical Specialties"{% if user and user.can_preview and not user.dev %} ondblclick="location.href='/admin/tools'"{% endif %}>
     <p>Material Ordering Hub for Miller Mechanical Specialties &amp; Signal Process Solutions. Order business cards, printed documents and MMS apparel in one place.</p>
   </div>
   <nav class="links" aria-label="Footer">

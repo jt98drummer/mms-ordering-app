@@ -2,7 +2,76 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — 2026-12-14: delivery dates + shipping speeds, 75th-anniversary logo edition
+## 👉 START HERE — 2026-12-15: logo placement inside Printful's safe areas + product picture galleries
+
+Jayce (2026-12-15): some logos were cut off or misplaced, the jacket/polo pictures were too small and blurry
+to read the logo, and he wants every picture the vendors have. Pushed to main 2026-12-16 together with the receipt fixes and hidden
+testing tools below (Jayce: "push"); needs a Render Manual Deploy.
+
+**Placing a live test order with NO approval email:** testing tools on (`/admin/tools`), View as **Manager**,
+check out. Manager orders place at once and the only email is the accounting receipt (simulated 2026-12-16 with
+cards + document + Printful + Printify: 1 email). Nobody can approve their own order while a vendor is live
+(`_self_test`), so "send the approval to me" is not an option without loosening that rule.
+
+### Logo placement = inside what the vendor allows
+- Printful's mockup templates draw a dashed SAFE-AREA guide inside the print area; anything outside it can be
+  cut or wrap off the edge. `tools/printful_safe_areas.py` measures it from Printful's own template PNG
+  (`/mockup-generator/templates/{pid}`) and writes `printful.safe_area` = insets + corner radius in print-file
+  px (`--write`; `--sheet DIR` draws the measured guides for a visual check). Found on: ev2 can cooler, ev7
+  journal, ev8 mouse pad, ev11 pins (a circle), ev12 coaster, ev14 car magnet. Apparel, caps and wraps have no
+  dashed guide.
+- `printful_mockups.make_position` now fits the logo inside the safe area (fill is relative to the safe width,
+  shrunk 1 % at a time until no corner sits in a rounded-off corner, `in_safe`). `gen_products.py printspec`
+  passes it via `pm.spec_kwargs(pf)`. Re-frozen for BOTH editions; only those 7 items moved.
+- **Car magnet (ev14):** the logo used to fill the full 3150x1050 area (no margin); Printful's guide is
+  ~0.5 in in. **Pins (ev11):** a wide logo ran past the round safe area; now 563x210 in the circle.
+- **CamelBak (ev17):** the logo sat at the middle of the wrap = the bottle's SIDE. `printful.print_front_x`
+  = 0.25 puts it where the front faces the camera (checked with a test render). The other bottles/tumblers
+  and the pint glass are fine at the centre.
+- ⚠️ **Set of Pin Buttons (ev11) printed ONE logo pin + four blank ones.** The product is five pins with five
+  placements (`front`, `first`, `second`, `third`, `fourth`); we sent only `front`. Now
+  `printful.extra_placements` lists the other four and `_printful_parts` sends the same file + position to each
+  (Printful's estimate: same price, $14.37 to Des Moines, either way). `gen_views.py` renders them the same way.
+  Any future multi-piece Printful product: check `/mockup-generator/printfiles/{pid}` `available_placements`.
+- `test_print_accuracy.py` now checks every frozen box (both editions) is inside its safe area, ev17 is
+  centred at 1/4 of the wrap, and every placement of a product carries the logo. The safe-area check fails on
+  the old positions of all five items that overran.
+- `printful._req` sends `X-PF-Store-Id` on `/mockup-generator` paths too (Printful: "This endpoint requires
+  `store_id`!").
+
+### More pictures per product: `gen_views.py`, product page gallery
+- Every picture is the vendor's own render of exactly what is ordered (same product / logo file / position):
+  - **Printify:** main picture from the 2048 px mockup (`&s=2048` on the image URL; the old ones were 900 px,
+    hence the blur), saved at 1400 px; views `back`, `folded`, `person` (worn); a size chart per item.
+  - **Printful:** main = Printful's default Front (unchanged look, now 1000 px native); extra options the
+    product offers (Back, Left, Right, Left/Right Front, Zoomed-in). ⚠️ "Front" MUST be first in `options`:
+    without it Printful makes the BACK the main picture (happened once in the trial).
+  - **Logo close-up:** a crop of the vendor's own hi-res main picture around the logo. Where the logo is, is
+    found by diffing against the same garment + camera with OTHER logos (Printify: the other edition's
+    product; Printful: every other logo's picture, union of the boxes). Skipped when the logo is already
+    > 40 % of the picture's width OR height (caps, beanie, flat goods, the tall logos on ev5/ev6).
+    Printful's own Zoomed-in view wins when offered. The pin set gets none (Printful's single-pin view
+    isn't generated for this variant).
+  - Printify's mockups for the CornerStone / Port Authority / Mercer+Mettle 1015 items are flat DRAWINGS;
+    Printify has no photo for those blueprints (only the Sport-Tek quarter-zip has a worn view). The close-up
+    is the best we can show for them.
+- Files: `assets/products/variants/<id>__<colour>__<logo>.jpg` (main; replaces the old .png),
+  `assets/products/views/<id>__<colour>__<logo>__<view>.jpg`, `assets/products/sizecharts/<id>.jpg`.
+  `app.py` builds `img_views` (per colour x logo, ordered by `VIEW_ORDER`) and `size_chart` at start-up.
+- Commands (read-only at the vendors; Printful mockup TASKS never create orders):
+  `LOGO_EDITION=75th python gen_views.py printify` · `... printful` · `... closeups` (offline, run LAST, after
+  every edition's mains exist) · `LOGO_EDITION=standard python gen_views.py printful-main <ids>` (mains only;
+  also refreshes the standard hero `assets/products/<id>.png`).
+- ⏳ **Before 2028:** the standard edition still has its old single picture per colour (only the 7 re-placed
+  Printful items got new standard mains). Run `LOGO_EDITION=standard python gen_views.py printify` and
+  `... printful`, then `... closeups`, before switching back.
+- Product page: thumbnails under the main picture (main, close-up, other views, size chart), the picture is
+  shown whole (`object-fit: contain`, it used to crop), click = full-screen zoom (click again to magnify where
+  you click, arrows / keys step through pictures). Changing colour or logo keeps the same kind of view.
+- `/asset/products/...` is served `Cache-Control: no-cache` so a re-rendered picture under the same name is
+  never shown stale.
+
+## Earlier — 2026-12-14: delivery dates + shipping speeds, 75th-anniversary logo edition
 
 Built for Jayce's two asks of 2026-12-14 (all 8 suites pass in BOTH logo editions; run them with
 `LOGO_EDITION=standard` and again with no override).
@@ -100,6 +169,36 @@ Built for Jayce's two asks of 2026-12-14 (all 8 suites pass in BOTH logo edition
 - **`APPROVER_OVERRIDES`** (test only, superseded by act-as; leave it UNSET): "orderer=approver" pairs
   send one person's requests to a stand-in instead of their Microsoft 365 manager (`approver_for`).
   /health shows `approver_overrides: N`.
+
+### 2026-12-14 evening: second live test PASSED; receipts made exact; testing tools hidden
+- **Second live test (acting as a colleague, approved by her manager):** Gelato PRNT-20261214-222228-087 =
+  real order, in production, paid, $11.68 ($4.53 + $5.98 shipping + $0.40 carrier surcharge + **$0.77 Iowa
+  sales tax**); Printful SWAG-20261214-222231-110 = **inprocess** (auto-confirmed, no click), $8.82. The
+  receipt to accounting said $20.50 = both vendors to the cent. The Printful `?confirm=true` fix is proven.
+- **Gelato adds sales tax AFTER ordering** (its quote has none; `gelato.tax()` reads the contract
+  receipt's `totalVat`). Printify too (`printify.tax()`). Printful's estimate already includes it.
+- **Receipts wait for the vendors' real bills** (`_send_receipts` -> `_hold_receipt`): while a LIVE vendor
+  hasn't reported what it bills (Printify's cost calculation can take minutes), the receipt job is written
+  to `PENDING_DIR/receipt-<oid>.todo` and finished in the background (`_receipt_worker`, every
+  `RECEIPT_POLL`=20 s, up to `RECEIPT_WAIT`=600 s; the /health sweep `_receipt_sweep` finishes it after a
+  restart). Then each order is settled to the vendors' bills, the FSE budget is trued up
+  (`_budget_true_up`) and the ONE receipt goes out. A vendor that never answers: the receipt is sent marked
+  "Not confirmed yet" and ops is alerted. Draft/dry vendors never make a receipt wait.
+- **`_settle_actual` is idempotent** (keeps `checkout_usd` / `checkout_total` / `checkout_lines` once) and
+  names each vendor's unquoted tax: "Sales tax (Gelato)", "Sales tax (Printify)"; anything else gets
+  "Vendor's final bill was above/below the price at checkout". Returns the change since the last call.
+- **Times are MMS local time** (`config.LOCAL_TZ`, America/Chicago): `_utcnow()` for every stored time
+  and order number (UTC), `_to_local()` for display ("4:22 PM CST"). Receipts of approved orders show
+  **Requested** and **Approved** times (`_placed_facts`).
+- **Testing tools hidden** (Jayce: "remove the switch ... unless I press something hidden ... I obv need to
+  retain admin access"): the View-as switch and "Test as another person" only work and show while
+  `session["admin_tools"]` is on. Turn on/off at **/admin/tools** (ROLE_PREVIEW_EMAILS only, 404 for
+  everyone else) or by **double-clicking the MMS logo in the page footer** (that handler is only rendered
+  for those users); the × in the View-as bar turns them off. Off clears any role preview and act-as.
+- **The first live test order (SWAG-20261214-212633-963): accounting's receipt was wrong** ($50.35 vs the
+  real $44.03 = Printify only; the can cooler was a never-confirmed Printful draft). Jayce sends
+  accounting the correction. Her polo (Printify 6b20624418d15012620d3d03) was still "sending-to-production",
+  item on-hold, ~2 h after approval: Jayce to check the Printify dashboard.
 
 ### STATE 2026-12-14 ~21:30 UTC: THE SITE IS LIVE (all three vendors `live`, email test mode off)
 - Build `9c02956` is deployed. `/health`: gelato / printful / printify all `live` with keys. Any order

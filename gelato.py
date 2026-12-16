@@ -85,6 +85,25 @@ def charged(result):
     return None
 
 
+def tax(result):
+    """The sales tax Gelato adds to an order (its 'contract' receipt's totalVat), or
+    None. Gelato's quotes carry no tax: it is only known once the order exists."""
+    if not isinstance(result, dict):
+        return None
+    for r in result.get("receipts") or []:
+        if (r.get("type") or "").lower() == "contract":
+            try:
+                return round(float(r.get("totalVat") or 0), 2)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def get_order(gelato_id):
+    """Gelato's full record for one order (receipts included). Read-only."""
+    return _get("%s/%s" % (config.ORDER_API, gelato_id))
+
+
 def create_order(payload):
     """Returns (status_code, response_json). Honors config.GELATO_MODE.
     A reply that doesn't prove the order failed (no answer in time, network or

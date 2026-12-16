@@ -211,6 +211,17 @@ def charged(order):
     return round(cents / 100.0, 2) if cents else None
 
 
+def tax(order):
+    """The sales tax Printify adds (dollars), or None while it is still calculating.
+    Printify quotes no tax before an order exists."""
+    if not isinstance(order, dict) or order.get("status") == "cost-calculation":
+        return None
+    try:
+        return round(int(order.get("total_tax") or 0) / 100.0, 2)
+    except (TypeError, ValueError):
+        return None
+
+
 def send_to_production(order_id):
     return _req("POST", "/shops/%s/orders/%s/send_to_production.json" % (shop_id(), order_id), {})
 

@@ -26,7 +26,8 @@ def _req(method, path, payload=None, timeout=40):
     # Order endpoints are per store. Without the store header Printful answers
     # "Order not found!" for a lookup by OUR order number (/orders/@<oid>) even when
     # the order exists (seen live 2026-12-14), which silently broke recover().
-    if path.startswith("/orders") and "X-PF-Store-Id" not in hdrs:
+    # The mockup generator is per store too ("This endpoint requires `store_id`!").
+    if path.startswith(("/orders", "/mockup-generator")) and "X-PF-Store-Id" not in hdrs:
         sid = store_id()
         if sid:
             hdrs["X-PF-Store-Id"] = sid

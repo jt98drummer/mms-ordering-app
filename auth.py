@@ -48,13 +48,16 @@ def _apply_preview(u):
     Gated on the REAL email, never on the (overridable) role. Returns a copy."""
     u = dict(u)
     u["can_preview"] = (u.get("email", "").strip().lower() in config.ROLE_PREVIEW_EMAILS)
+    # Hidden until switched on (Jayce, 2026-12-14: "treat this as any other employee once
+    # it's set up ... but I obv need to retain admin access"): /admin/tools turns them on.
+    u["admin_tools"] = u["can_preview"] and bool(session.get("admin_tools"))
     ov = (session.get("role_override") or "").lower()
-    if u["can_preview"] and ov in _ROLES:
+    if u["admin_tools"] and ov in _ROLES:
         u["real_role"] = u.get("role")
         u["role"] = ov
         u["previewing"] = (ov != u["real_role"])
     act = session.get("act_as")
-    if u["can_preview"] and isinstance(act, dict) and act.get("email"):
+    if u["admin_tools"] and isinstance(act, dict) and act.get("email"):
         # Acting as another person to test the store in their name (app.actas):
         # their name, email and Microsoft 365 manager, and ALWAYS the Employee rules.
         # can_preview stays True because it came from the REAL email above.
@@ -77,7 +80,7 @@ def current_user():
             role = config.DEFAULT_ROLE
         return {"name": "Demo User", "email": config.NOTIFY_EMAIL, "initials": "DU",
                 "role": role, "manager_email": config.NOTIFY_EMAIL, "dev": True,
-                "can_preview": True, "real_role": config.DEV_ROLE}
+                "can_preview": True, "admin_tools": True, "real_role": config.DEV_ROLE}
     return None
 
 

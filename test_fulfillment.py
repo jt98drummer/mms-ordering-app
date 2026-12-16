@@ -584,6 +584,7 @@ with pv.session_transaction() as s_:
     s_["user"] = {"name": "Preview", "email": "someone@mms.com", "initials": "P", "role": config.ROLE_EMPLOYEE,
                   "manager_email": "mgr@mms.com"}
     s_["role_override"] = config.ROLE_MANAGER
+    s_["admin_tools"] = True                      # the testing tools are switched on
 _saved_pv = set(config.ROLE_PREVIEW_EMAILS)
 config.ROLE_PREVIEW_EMAILS = {"someone@mms.com"}
 check("a manager sees the Approvals tab (also when previewing the Manager role)",

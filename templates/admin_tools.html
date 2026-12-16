@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Admin tools - MMS{% endblock %}
+{% block content %}
+<div class="wrap">
+  <div class="panel" style="max-width:560px;margin:28px auto;padding:30px">
+    <h2 style="margin:0 0 6px;color:#1e2d3b">Testing tools</h2>
+    <p style="color:#4a5763;margin:0 0 16px">Only you can open this page. Everyone else gets "not found".</p>
+    <p style="margin:0 0 6px"><b>Now: {{ 'ON' if on else 'OFF' }}</b></p>
+    <ul style="color:#4a5763;margin:0 0 18px;padding-left:18px;line-height:1.55">
+      <li><b>Off</b>: you see and use the store exactly like anyone else with your role. No View-as switch, no
+        "Test as another person".</li>
+      <li><b>On</b>: the View-as switch (FSE / Employee / Manager) shows in the top bar, and "Test as another
+        person" in your profile menu. Turning them off also stops any role preview or acting as someone.</li>
+    </ul>
+    <form method="post" action="/admin/tools">
+      <input type="hidden" name="t" value="{{ t }}">
+      <input type="hidden" name="on" value="{{ '0' if on else '1' }}">
+      <input type="hidden" name="next" value="/">
+      <button class="btn">{{ 'Turn the testing tools off' if on else 'Turn the testing tools on' }}</button>
+    </form>
+    <p style="color:#6b7884;font-size:12px;margin:18px 0 0">To get back here: double-click the MMS logo at the very
+      bottom of any page, or go to /admin/tools.</p>
+  </div>
+</div>
+{% endblock %}

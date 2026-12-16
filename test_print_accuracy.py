@@ -72,6 +72,13 @@ for iid, item in sorted(CAT.items()):
             check(tag + " position matches preview",
                   f.get("position") == pf.get("print_position"),
                   "%r != %r" % (f.get("position"), pf.get("print_position")))
+            # several printed pieces (the five pins): the logo on EVERY piece, same file + box
+            want_types = [pf.get("print_placement")] + list(pf.get("extra_placements") or [])
+            got = captured[0].get("files") or []
+            check(tag + " logo printed on every piece of the product",
+                  [g.get("type") for g in got] == want_types
+                  and all(g.get("url") == f.get("url") and g.get("position") == f.get("position") for g in got),
+                  "%r != %r" % ([g.get("type") for g in got], want_types))
             check(tag + " logo file is the chosen variant",
                   f.get("url", "").endswith(branding.LOGOS[logo]["file"]))
             check(tag + " logo contrasts the garment",
@@ -105,6 +112,35 @@ for iid, item in sorted(CAT.items()):
                       "%r != %r" % (opts.get(want_id), branding.printful_threads(logo)))
                 check(tag + " no unorderable thread hex sent",
                       all(v in branding.PRINTFUL_THREADS for v in (opts.get(want_id) or [])))
+
+# The logo must sit inside Printful's SAFE area, not just its print area: Printful's
+# template draws a dashed guide (measured by tools/printful_safe_areas.py into
+# `printful.safe_area`) and anything outside it can be cut off or wrap round the
+# edge. Found 2026-12-15: the car magnet's logo filled the whole 3150x1050 area and
+# its ends were cut; the pins, can cooler, mouse pad and coaster ran past the guide.
+# Checked for BOTH editions, since each has its own frozen print boxes.
+import printful_mockups as pm                                  # noqa: E402
+print("\n=== Print boxes inside Printful's safe area (both logo editions) ===")
+RAW = json.load(open(os.path.join(config.BASE_DIR, "swag_catalog.json"), encoding="utf-8"))
+for raw_item in RAW:
+    if raw_item.get("fulfillment") != "printful" or not raw_item.get("published"):
+        continue
+    for ed in branding.EDITIONS:
+        it = branding.for_edition(raw_item, ed)
+        pf = it["printful"]
+        pos, safe = pf.get("print_position") or {}, pf.get("safe_area")
+        if not safe or not pos.get("width"):
+            continue
+        check("%s [%s] print box inside the safe area" % (raw_item["id"], ed),
+              pm.in_safe(pos, safe, pos["area_width"], pos["area_height"]), "box %r safe %r" % (pos, safe))
+# the CamelBak's logo is printed where its front faces you, not on the side seam
+cb = next((i for i in RAW if i["id"] == "ev17"), None)
+if cb and cb.get("published"):
+    for ed in branding.EDITIONS:
+        pos = branding.for_edition(cb, ed)["printful"]["print_position"]
+        mid = (pos["left"] + pos["width"] / 2.0) / pos["area_width"]
+        check("ev17 [%s] logo centred on the bottle's front (1/4 of the wrap)" % ed, abs(mid - 0.25) < 0.01,
+              "centre at %.3f of the wrap" % mid)
 
 print("\n" + ("ALL PRINT-ACCURACY CHECKS PASSED" if not FAILS else "FAILURES: %d" % len(FAILS)))
 sys.exit(1 if FAILS else 0)

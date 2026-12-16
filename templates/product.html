@@ -5,8 +5,26 @@
 <style>
   .pdp{max-width:1080px;margin:14px auto;padding:0 18px;display:grid;grid-template-columns:1fr 1fr;gap:34px}
   @media(max-width:820px){.pdp{grid-template-columns:1fr;gap:20px}}
-  .pdp-media{background:#eef1f5;border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;aspect-ratio:1/1}
-  .pdp-media img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;transition:opacity .12s}
+  .pdp-media{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;aspect-ratio:1/1;cursor:zoom-in}
+  /* the whole picture, never cropped: a cropped mockup can hide the logo or the hem */
+  .pdp-media img{width:100%;height:100%;object-fit:contain;display:block;transition:opacity .12s}
+  .pdp-media .vlabel{position:absolute;left:10px;bottom:10px;background:rgba(30,45,59,.82);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:999px;pointer-events:none}
+  .pdp-media .zhint{position:absolute;right:10px;bottom:10px;background:rgba(255,255,255,.92);color:var(--navy);font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:999px;border:1px solid var(--line);pointer-events:none}
+  .thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .thumbs button{width:64px;height:64px;padding:0;border:2px solid var(--line);border-radius:9px;background:#fff;cursor:pointer;overflow:hidden}
+  .thumbs button.sel{border-color:var(--navy);box-shadow:0 0 0 2px rgba(30,45,59,.12)}
+  .thumbs img{width:100%;height:100%;object-fit:contain;display:block}
+  .zoomer{position:fixed;inset:0;background:rgba(15,22,30,.92);z-index:1000;display:none;align-items:center;justify-content:center}
+  .zoomer.on{display:flex}
+  .zoomer .zbox{width:94vw;height:88vh;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:zoom-in;touch-action:pinch-zoom}
+  .zoomer .zbox.big{cursor:zoom-out}
+  .zoomer img{max-width:100%;max-height:100%;object-fit:contain;background:#fff;border-radius:8px;transition:transform .15s;user-select:none}
+  .zoomer .zbox.big img{transform:scale(2.6)}
+  .zoomer .zx,.zoomer .zp,.zoomer .zn{position:absolute;background:rgba(255,255,255,.95);color:var(--navy);border:0;border-radius:999px;font-weight:800;cursor:pointer}
+  .zoomer .zx{top:16px;right:18px;width:40px;height:40px;font-size:20px}
+  .zoomer .zp,.zoomer .zn{top:50%;transform:translateY(-50%);width:44px;height:44px;font-size:22px}
+  .zoomer .zp{left:14px}.zoomer .zn{right:14px}
+  .zoomer .zcap{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#fff;font-size:13px;font-weight:700}
   .pdp-name{font-size:26px;font-weight:800;color:var(--navy);margin:2px 0 4px;line-height:1.15}
   .pdp-sub{color:var(--muted);font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
   .pdp-price{color:#c8102e;font-weight:800;font-size:20px;margin:10px 0 6px}
@@ -33,7 +51,10 @@
 <div class="wrap">
   <div class="subhead"><div class="titles"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Hub</a><span class="sep">/</span><a href="/swag">Swag &amp; Apparel</a><span class="sep">/</span>{% if cat %}<a href="/swag/c/{{ cat.slug }}">{{ cat.title }}</a><span class="sep">/</span>{% endif %}<span>{{ item.name }}</span></nav></div></div>
   <div class="pdp">
-    <div class="pdp-media"><img id="mainImg" src="{{ item.image }}" alt="{{ item.name }}"></div>
+    <div class="pdp-gal">
+      <div class="pdp-media" id="mediaBox" title="Click to zoom"><img id="mainImg" src="{{ item.image }}" alt="{{ item.name }}"><span class="vlabel" id="viewLabel" hidden></span><span class="zhint">&#128269; Click to zoom</span></div>
+      <div class="thumbs" id="thumbs"></div>
+    </div>
     <div class="pdp-info">
       <div class="pdp-sub">{{ item.category }} &middot; {{ item.group }}</div>
       <h1 class="pdp-name">{{ item.name }}</h1>
@@ -50,9 +71,16 @@
       <div class="pf"><label>Quantity</label>
         <div class="qtyrow"><input type="number" id="qty" min="1" value="1"><button class="addbtn" id="addBtn">Add to cart</button></div>
       </div>
-      <div class="fineprint">The picture changes with the colour you pick and shows the logo as it will be made.</div>
+      <div class="fineprint">The pictures change with the colour you pick and show the logo as it will be made. Click a picture to zoom in.</div>
     </div>
   </div>
+</div>
+<div class="zoomer" id="zoomer" role="dialog" aria-modal="true" aria-label="Zoomed picture">
+  <div class="zbox" id="zbox"><img id="zimg" alt=""></div>
+  <button class="zx" id="zx" aria-label="Close">&times;</button>
+  <button class="zp" id="zp" aria-label="Previous picture">&#8249;</button>
+  <button class="zn" id="zn" aria-label="Next picture">&#8250;</button>
+  <div class="zcap" id="zcap"></div>
 </div>
 {% endblock %}
 {% block scripts %}<script>
@@ -69,8 +97,59 @@ function imgFor(color, logo){
   const m = (IT.img_variants && IT.img_variants[color]) || {};
   return m[logo] || m[(IT.logo_default && IT.logo_default[color])] || IT.image;
 }
-function setImg(){ const el=document.getElementById('mainImg'); el.style.opacity=.35; const u=imgFor(st.color,st.logo);
-  const pre=new Image(); pre.onload=()=>{el.src=u; el.style.opacity=1;}; pre.onerror=()=>{el.style.opacity=1;}; pre.src=u; }
+// Every picture of the chosen colour x logo: the main mockup, then the vendor's other
+// views (close-up of the logo, back, sides, ...), then the size chart.
+function viewsFor(color, logo){
+  const out=[{src:imgFor(color, logo), label:''}];
+  const m=(IT.img_views && IT.img_views[color]) || {};
+  (m[logo] || []).forEach(v=>out.push(v));
+  if(IT.size_chart) out.push({src:IT.size_chart, label:'Size chart'});
+  return out;
+}
+st.view = 0;
+function setImg(){
+  const views=viewsFor(st.color, st.logo);
+  if(st.view>=views.length) st.view=0;
+  const v=views[st.view], el=document.getElementById('mainImg'), lab=document.getElementById('viewLabel');
+  el.style.opacity=.35;
+  const pre=new Image(); pre.onload=()=>{el.src=v.src; el.style.opacity=1;}; pre.onerror=()=>{el.style.opacity=1;}; pre.src=v.src;
+  lab.textContent=v.label; lab.hidden=!v.label;
+  const th=document.getElementById('thumbs');
+  th.innerHTML = views.length<2 ? '' : views.map((x,i)=>
+    '<button type="button" class="'+(i===st.view?'sel':'')+'" title="'+(x.label||'Main picture')+'" aria-label="'+(x.label||'Main picture')+'" onclick="pickView('+i+')"><img src="'+x.src+'" alt="" loading="lazy"></button>').join('');
+}
+// a new colour or logo keeps the same KIND of picture when it has one (looking at the
+// back stays on the back), else goes back to the main picture
+function keepView(fn){ const before=viewsFor(st.color, st.logo)[st.view]; fn(); const after=viewsFor(st.color, st.logo);
+  const k=before && before.label ? after.findIndex(x=>x.label===before.label) : -1; st.view=k>0?k:0; }
+function pickView(i){ st.view=i; setImg(); }
+// zoom: the picture large; click to magnify where you clicked, arrows step through pictures
+const Z={on:false};
+function zShow(){ const views=viewsFor(st.color, st.logo), v=views[st.view];
+  const zb=document.getElementById('zbox'); zb.classList.remove('big');
+  document.getElementById('zimg').src=v.src; document.getElementById('zimg').style.transformOrigin='50% 50%';
+  document.getElementById('zcap').textContent=(v.label||'Main picture')+'  \u00b7  '+(st.view+1)+' of '+views.length+'  \u00b7  click to magnify';
+  document.getElementById('zp').style.display=document.getElementById('zn').style.display=views.length>1?'':'none'; }
+function zOpen(){ Z.on=true; document.getElementById('zoomer').classList.add('on'); zShow(); }
+function zClose(){ Z.on=false; document.getElementById('zoomer').classList.remove('on'); setImg(); }
+function zStep(d){ const n=viewsFor(st.color, st.logo).length; st.view=(st.view+d+n)%n; zShow(); }
+document.getElementById('mediaBox').onclick=zOpen;
+document.getElementById('zx').onclick=zClose;
+document.getElementById('zp').onclick=()=>zStep(-1);
+document.getElementById('zn').onclick=()=>zStep(1);
+document.getElementById('zoomer').addEventListener('click', e=>{ if(e.target.id==='zoomer') zClose(); });
+document.getElementById('zbox').addEventListener('click', e=>{
+  const zb=e.currentTarget, img=document.getElementById('zimg');
+  if(e.target!==img){ zClose(); return; }
+  const r=img.getBoundingClientRect();
+  img.style.transformOrigin=(100*(e.clientX-r.left)/r.width)+'% '+(100*(e.clientY-r.top)/r.height)+'%';
+  zb.classList.toggle('big'); });
+document.getElementById('zbox').addEventListener('mousemove', e=>{
+  const zb=e.currentTarget, img=document.getElementById('zimg'); if(!zb.classList.contains('big')) return;
+  const r=zb.getBoundingClientRect();
+  img.style.transformOrigin=(100*(e.clientX-r.left)/r.width)+'% '+(100*(e.clientY-r.top)/r.height)+'%'; });
+document.addEventListener('keydown', e=>{ if(!Z.on) return;
+  if(e.key==='Escape') zClose(); else if(e.key==='ArrowLeft') zStep(-1); else if(e.key==='ArrowRight') zStep(1); });
 function renderColors(){
   document.getElementById('colorName').textContent = st.color;
   document.getElementById('colorRow').innerHTML = IT.colors.map(c=>
@@ -94,8 +173,9 @@ function renderSizes(){
   document.getElementById('sizeRow').innerHTML = sizesFor(st.color).map(s=>
     '<button class="chip szchip'+(s===st.size?' sel':'')+'" onclick="pickSize(\''+s+'\')">'+s+'</button>').join('');
 }
-function pickColor(c){ st.color=c; const opts=IT.logo_by_color[c]||[]; if(opts.indexOf(st.logo)<0) st.logo=(IT.logo_default[c]||opts[0]); renderColors(); renderLogos(); renderSizes(); renderCost(); setImg(); }
-function pickLogo(l){ st.logo=l; renderLogos(); setImg(); }
+function pickColor(c){ keepView(()=>{ st.color=c; const opts=IT.logo_by_color[c]||[]; if(opts.indexOf(st.logo)<0) st.logo=(IT.logo_default[c]||opts[0]); });
+  renderColors(); renderLogos(); renderSizes(); renderCost(); setImg(); }
+function pickLogo(l){ keepView(()=>{ st.logo=l; }); renderLogos(); setImg(); }
 function unitCost(){   // extended sizes (2XL+) cost more
   const by=IT.price_by_size||{};
   return (st.size && by[st.size]!=null) ? by[st.size] : IT.price;

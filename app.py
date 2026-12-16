@@ -32,6 +32,26 @@ SWAG_BY_ID = {s["id"]: s for s in SWAG}
 # precompute the per-colour logo choices, colour chips, and the pre-rendered
 # colour x logo mockup image map so the product page can preview any combination.
 _VAR_DIR = os.path.join(config.ASSET_DIR, "products", "variants")
+# More pictures of the same colour x logo (gen_views.py): the vendor's other camera
+# angles and a close-up of the logo cut from its own hi-res mockup, as
+# views/<id>__<colour>__<logo>__<view>.jpg, plus one size chart per item. Kept out of
+# variants/ so nothing that scans that folder for THE preview picks up a back view.
+_VIEW_DIR = os.path.join(config.ASSET_DIR, "products", "views")
+_CHART_DIR = os.path.join(config.ASSET_DIR, "products", "sizecharts")
+VIEW_ORDER = ["closeup", "folded", "person", "left-front", "right-front", "left", "right",
+              "back", "details", "details-2", "details-3"]
+VIEW_LABELS = {"closeup": "Logo close-up", "folded": "Folded", "person": "Worn", "left-front": "Left front",
+               "right-front": "Right front", "left": "Left side", "right": "Right side", "back": "Back",
+               "details": "Detail", "details-2": "Detail", "details-3": "Detail"}
+try:
+    _VIEW_FILES = sorted(f for f in os.listdir(_VIEW_DIR) if f.endswith(".jpg"))
+except OSError:
+    _VIEW_FILES = []
+_VIEWS = {}                                          # (id, colour slug, logo) -> [view, ...]
+for _f in _VIEW_FILES:
+    _parts = _f[:-4].split("__")
+    if len(_parts) == 4:
+        _VIEWS.setdefault(tuple(_parts[:3]), []).append(_parts[3])
 
 def _slug(s):
     return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")
@@ -67,6 +87,18 @@ for _s in SWAG:
         if _m:
             _iv[_c] = _m
     _s["img_variants"] = _iv
+    _vw = {}
+    for _c, _m in _iv.items():
+        for _lk in _m:
+            _names = _VIEWS.get((_s["id"], _slug(_c), _lk)) or []
+            _names.sort(key=lambda v: (VIEW_ORDER.index(v) if v in VIEW_ORDER else len(VIEW_ORDER), v))
+            if _names:
+                _vw.setdefault(_c, {})[_lk] = [
+                    {"src": "/asset/products/views/%s__%s__%s__%s.jpg" % (_s["id"], _slug(_c), _lk, v),
+                     "label": VIEW_LABELS.get(v, v.replace("-", " ").capitalize())} for v in _names]
+    _s["img_views"] = _vw
+    _s["size_chart"] = ("/asset/products/sizecharts/%s.jpg" % _s["id"]
+                        if os.path.exists(os.path.join(_CHART_DIR, "%s.jpg" % _s["id"])) else None)
     if branding.EDITION != "standard" and _cols:
         # The item's main picture = this edition's default colour x logo preview (the
         # catalog's `image` file shows the standard logo).
@@ -144,7 +176,9 @@ def inject_globals():
         "budget": budget.status(u),
         "approvals_nav": _approvals_nav(u),
         "actas_t": _decide_token((session.get("user") or {}).get("email", ""), "actas")
-                   if (u and u.get("can_preview") and session.get("user")) else "",
+                   if (u and u.get("admin_tools") and session.get("user")) else "",
+        "tools_t": _decide_token(((session.get("user") or {}).get("email") or "").strip().lower(), "admintools")
+                   if (u and u.get("admin_tools") and session.get("user")) else "",
         "caps": {"doc_max": config.DOC_MAX_QTY,
                  "card_emp": config.CARD_MAX_QTY_EMPLOYEE,
                  "card_fse": config.CARD_MAX_QTY_FSE},
@@ -172,8 +206,30 @@ def _approvals_nav(u):
 
 
 # ---------------- helpers ----------------
+def _utcnow():
+    """Now in UTC (no tzinfo). Order numbers and stored times are UTC; people see
+    MMS local time (_to_local). Render runs in UTC, a dev PC doesn't, so never use
+    datetime.now() for a time someone will read."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def _to_local(t):
+    """A UTC time (no tzinfo) -> (MMS local time, its short zone name), config.LOCAL_TZ.
+    The receipt said 'Placed 10:22 PM' for a 4:22 PM order (2026-12-14): UTC."""
+    try:
+        from zoneinfo import ZoneInfo
+        lt = t.replace(tzinfo=datetime.timezone.utc).astimezone(ZoneInfo(config.LOCAL_TZ))
+        return lt.replace(tzinfo=None), lt.tzname() or ""
+    except Exception:            # no tz database (bare Windows dev box): US Central + US DST rules
+        def sunday(month, n):
+            d = datetime.datetime(t.year, month, 1)
+            return d + datetime.timedelta(days=(6 - d.weekday()) % 7, weeks=n - 1)
+        dst = sunday(3, 2) + datetime.timedelta(hours=8) <= t < sunday(11, 1) + datetime.timedelta(hours=7)
+        return t - datetime.timedelta(hours=5 if dst else 6), ("CDT" if dst else "CST")
+
+
 def _oid(prefix):
-    return "%s-%s-%03d" % (prefix, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
+    return "%s-%s-%03d" % (prefix, _utcnow().strftime("%Y%m%d-%H%M%S"),
                            int(time.time() * 1000) % 1000)
 
 def _sig(oid):
@@ -205,7 +261,7 @@ def _log_row(order, gstatus, gid):
             w.writerow(["timestamp", "order_id", "store", "orderer", "orderer_email", "role",
                         "payment", "qty", "amount_est", "purpose", "recipient", "justification",
                         "status", "approver", "mode", "gelato_status", "gelato_order_id"])
-        w.writerow([datetime.datetime.now().isoformat(timespec="seconds"), order["oid"],
+        w.writerow([_utcnow().isoformat(timespec="seconds"), order["oid"],
                     order["store"], order["orderer"], order["orderer_email"], order["role"],
                     order["payment"], order["qty"], order.get("total", ""), order["purpose"],
                     order.get("recipient_ctx", ""), order.get("justification", ""),
@@ -405,13 +461,26 @@ def _mailto(addr, subject=""):
 
 
 def _when(oid):
-    """'Dec 8, 2026 at 3:27 PM' from an order id (they carry the time they were made)."""
+    """'Dec 8, 2026 at 3:27 PM CST' from an order id (they carry the UTC time they
+    were made), in MMS local time."""
     m = re.search(r"-(\d{8})-(\d{6})", oid or "")
     if not m:
         return ""
-    t = datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")
-    return "%s %d, %d at %d:%02d %s" % (t.strftime("%b"), t.day, t.year, (t.hour % 12) or 12, t.minute,
-                                        "AM" if t.hour < 12 else "PM")
+    t, zone = _to_local(datetime.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S"))
+    return "%s %d, %d at %d:%02d %s%s" % (t.strftime("%b"), t.day, t.year, (t.hour % 12) or 12, t.minute,
+                                          "AM" if t.hour < 12 else "PM", (" " + zone) if zone else "")
+
+
+def _placed_facts(o):
+    """When it happened: an approved order shows when it was asked for AND when it was
+    approved (= when the vendors were sent it); anything else when it was placed."""
+    if o.get("decided_at"):
+        try:
+            dec = _when_dt(datetime.datetime.fromisoformat(o["decided_at"]))
+        except (TypeError, ValueError):
+            dec = ""
+        return [("Requested", _when(o["oid"])), ("Approved", dec)]
+    return [("Placed", _when(o["oid"]))]
 
 
 def _card_front(emp, width):
@@ -641,7 +710,7 @@ def _receipt_message(orders):
         ("Orders" if len(orders) > 1 else "Order",
          "<br>".join("%s &middot; %s &middot; %s" % (md.esc(o["oid"]), md.esc(o["store"]), _vendor_of(o))
                      for o in orders)),
-        ("Placed", _when(first["oid"])),
+        *_placed_facts(first),
         ("Approved by", _mailto(approver) if "@" in approver else md.esc(approver)),
         ("Paid with", md.esc(first.get("payment_label"))),
         ("For / event", md.esc(first.get("recipient_ctx"))),
@@ -649,6 +718,13 @@ def _receipt_message(orders):
         ("Ship to", md.esc(first.get("ship_summary")))]))
     if first.get("justification"):
         blocks.append(md.quote("Justification", md.esc(first["justification"])))
+    for o in orders:
+        if o.get("bill_unconfirmed"):
+            blocks.append(md.note(
+                "<b>Not confirmed yet:</b> %s didn't report its final bill for %s in time, so that amount is "
+                "the price at checkout and may not include the sales tax %s adds. Check the card statement; "
+                "the store team has been alerted." % (md.esc(" and ".join(o["bill_unconfirmed"])), md.esc(o["oid"]),
+                                                     "they" if len(o["bill_unconfirmed"]) > 1 else "it"), "warn"))
     if len(orders) > 1:
         blocks.append(md.note("<b>This checkout made %d orders.</b> Each one is a separate charge on the company "
                               "card: %s." % (len(orders), "; ".join(
@@ -674,15 +750,109 @@ def _receipt_message(orders):
 
 
 def _send_receipts(orders):
-    """Send the ONE receipt for these orders (see _receipt_message)."""
+    """Send the ONE receipt for these orders (see _receipt_message). Accounting's
+    receipt must equal the card charges, so while a LIVE vendor hasn't yet said what
+    it bills (Printify needs seconds to minutes to work out sales tax; 2026-12-14 a
+    receipt went out $2.50 short), the receipt waits for it (_hold_receipt)."""
     orders = [o for o in orders if o]
     if not orders:
         return False
+    if any(_bill_missing(o) for o in orders):
+        return _hold_receipt(orders)
+    return _send_receipts_now(orders)
+
+
+def _send_receipts_now(orders):
     sent, detail = _send(_receipt_message(orders))
     for o in orders:
         o["receipt_sent"] = sent
         o["receipt_detail"] = detail
     return sent
+
+
+RECEIPT_WAIT = 600          # seconds a receipt waits for every live vendor's real bill
+RECEIPT_POLL = 20           # how often it asks them again (tests set both to 0)
+
+
+def _receipt_todo_path(oid):
+    return os.path.join(config.PENDING_DIR, "receipt-%s.todo" % oid)
+
+
+def _hold_receipt(orders):
+    """Write the receipt job to disk (so a restart can't lose it) and finish it in
+    the background: ask the vendors again every RECEIPT_POLL seconds, then settle
+    each order to the vendors' bills and send. After RECEIPT_WAIT it is sent anyway,
+    marked "not confirmed" for the vendor that never answered, and ops is alerted."""
+    path = _receipt_todo_path(orders[0]["oid"])
+    with open(path, "w") as f:
+        json.dump({"created": time.time(), "orders": orders}, f, default=str)
+    for o in orders:
+        o["receipt_sent"] = "waiting for the vendors' final bill"
+    _run_later(lambda: _receipt_worker(path))
+    return True
+
+
+def _receipt_worker(path):
+    while True:
+        time.sleep(RECEIPT_POLL)          # first let the request that placed it save its records
+        if _receipt_try(path):
+            return
+        try:
+            age = time.time() - json.load(open(path)).get("created", 0)
+        except Exception:
+            return
+        if age >= RECEIPT_WAIT:
+            _receipt_try(path, final=True)
+            return
+
+
+def _receipt_try(path, final=False):
+    """One pass at a held receipt. True when it is finished (sent, or already gone)."""
+    try:
+        todo = json.load(open(path))
+    except Exception:
+        return True
+    orders = todo.get("orders") or []
+    for o in orders:
+        _refresh_bills(o)
+    missing = {o["oid"]: _bill_missing(o) for o in orders if _bill_missing(o)}
+    if missing and not final:
+        with open(path, "w") as f:
+            json.dump(todo, f, default=str)
+        return False
+    if not _claim("receipt-send-" + orders[0]["oid"]):     # the worker and the sweep never both send
+        return True
+    for o in orders:
+        _budget_true_up(o, _settle_actual(o))
+        if missing.get(o["oid"]):
+            o["bill_unconfirmed"] = [_VENDOR_NAMES.get(c, c) for c in missing[o["oid"]]]
+        if os.path.exists(os.path.join(config.PENDING_DIR, o["oid"] + ".json")):
+            _save_pending(o)
+    _send_receipts_now(orders)
+    if missing:
+        _alert_ops(orders[0], "the vendors' final bill (receipt sent with an unconfirmed amount)",
+                   "No final bill after %d minutes from: %s" % (RECEIPT_WAIT // 60, "; ".join(
+                       "%s (%s)" % (k, ", ".join(v)) for k, v in missing.items())), placed=True)
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    return True
+
+
+def _receipt_sweep():
+    """Finish held receipts whose background worker died (a restart). Run from the
+    health check, which the keep-alive pings every few minutes."""
+    import glob
+    for path in glob.glob(os.path.join(config.PENDING_DIR, "receipt-*.todo")):
+        try:
+            age = time.time() - json.load(open(path)).get("created", 0)
+        except Exception:
+            continue
+        if age >= RECEIPT_WAIT + 120:
+            _receipt_try(path, final=True)
+        elif age >= 60:
+            _receipt_try(path)
 
 
 def _send_receipt(o):
@@ -805,7 +975,8 @@ def _aidx_backfill():
             if out != "pending":
                 d = next((o for o in orders if o.get("approver")), {})
                 when = d.get("decided_at") or datetime.datetime.fromtimestamp(
-                    os.path.getmtime(os.path.join(config.PENDING_DIR, fn))).isoformat(timespec="seconds")
+                    os.path.getmtime(os.path.join(config.PENDING_DIR, fn)), datetime.timezone.utc
+                ).replace(tzinfo=None).isoformat(timespec="seconds")
                 e.update(decided_by=(d.get("approver") or "").lower(), decided_by_name=d.get("approver_name", ""),
                          decided_at=when, decided_at_h=_when_dt(datetime.datetime.fromisoformat(when)),
                          reason=d.get("reject_reason", ""))
@@ -950,7 +1121,12 @@ def _printful_parts(order, items):
                  "url": branding.item_logo_url(SWAG_BY_ID.get(i.get("id")), logo_key)}
             if pf.get("print_position"):
                 f["position"] = pf["print_position"]
-            it_item = {"variant_id": vid, "quantity": int(i.get("qty", 1)), "files": [f]}
+            # A product made of several printed pieces gets the logo on EVERY piece: the
+            # Set of Pin Buttons is five pins, one placement each (front, first .. fourth);
+            # with only `front` Printful printed ONE logo pin and four blank ones (found
+            # 2026-12-15; same price either way, checked with Printful's estimate).
+            files = [f] + [dict(f, type=t) for t in pf.get("extra_placements") or []]
+            it_item = {"variant_id": vid, "quantity": int(i.get("qty", 1)), "files": files}
             if SWAG_BY_ID.get(i.get("id"), {}).get("decoration") == "embroidery":
                 # The option id is PLACEMENT-specific (thread_colors_chest_left,
                 # thread_colors_front_large, ...) and the value must come from
@@ -1405,6 +1581,84 @@ def _swag_quote(ship, items, methods=None, strict=False, choice=True):
     return q, ""
 
 
+def _live_vendor(ch):
+    return {"gelato": config.GELATO_MODE, "printful": config.PRINTFUL_MODE,
+            "printify": config.PRINTIFY_MODE}.get(ch) == "live"
+
+
+def _swag_channels(o):
+    return sorted({SWAG_BY_ID.get(i.get("id"), {}).get("fulfillment", "vendor") for i in o.get("items") or []})
+
+
+def _bill_missing(o):
+    """The LIVE vendors on this order that haven't said what they bill yet."""
+    if o.get("payment") == "personal" or o.get("status") not in ("placed", None):
+        return []
+    miss = []
+    if o.get("print_lines") and _live_vendor("gelato") and not isinstance(o.get("gelato_charged"), (int, float)):
+        miss.append("gelato")
+    keys = {"printful": "printful_result", "printify": "printify_result", "gelato": "gelato_result"}
+    for ch in _swag_channels(o):
+        if ch in keys and _live_vendor(ch) and ch not in miss \
+                and not isinstance((o.get(keys[ch]) or {}).get("charged"), (int, float)):
+            miss.append(ch)
+    return miss
+
+
+def _refresh_bills(o):
+    """Ask each vendor whose bill is still missing for its record again (read-only)."""
+    for ch in _bill_missing(o):
+        try:
+            if ch == "printify" and o.get("printify_order_id"):
+                st, po = printify.get_order(o["printify_order_id"])
+                if st == 200:
+                    o.setdefault("printify_result", {}).update(charged=printify.charged(po), tax=printify.tax(po))
+            elif ch == "printful":
+                pid = (o.get("printful_result") or {}).get("id")
+                rec = None
+                if pid:
+                    st, r = printful._req("GET", "/orders/%s" % pid)
+                    rec = (r or {}).get("result") if st == 200 and isinstance(r, dict) else None
+                rec = rec or printful.find_order(o["oid"])
+                tot = _num(((rec or {}).get("costs") or {}).get("total"), None)
+                if tot is not None:
+                    o.setdefault("printful_result", {})["charged"] = tot
+            elif ch == "gelato":
+                gid = o.get("gelato_order_id") or (gelato.find_order(o["oid"]) or {}).get("id")
+                st, d = gelato.get_order(gid) if gid else (0, None)
+                if st == 200:
+                    if o.get("print_lines"):
+                        o["gelato_charged"], o["gelato_tax"] = gelato.charged(d), gelato.tax(d)
+                    else:
+                        o.setdefault("gelato_result", {}).update(charged=gelato.charged(d), tax=gelato.tax(d))
+        except Exception:
+            app.logger.exception("could not read %s's bill for %s", ch, o.get("oid"))
+
+
+def _unquoted_taxes(o):
+    """[(vendor, tax)] for sales tax a vendor adds that our checkout price didn't
+    include: Gelato and Printify quote none up front (Printful's estimate does)."""
+    out = []
+    if o.get("print_lines"):
+        out.append(("Gelato", o.get("gelato_tax")))
+    chans = _swag_channels(o)
+    if "gelato" in chans:
+        out.append(("Gelato", (o.get("gelato_result") or {}).get("tax")))
+    if "printify" in chans:
+        out.append(("Printify", (o.get("printify_result") or {}).get("tax")))
+    return [(v, round(float(t), 2)) for v, t in out if isinstance(t, (int, float)) and t >= 0.005]
+
+
+def _budget_true_up(o, diff):
+    """An FSE's swag budget carries what the vendors really billed."""
+    if diff and o.get("items") and o.get("payment") == "company" \
+            and budget.budget_for(o.get("role")) is not None:
+        if diff > 0:
+            budget.add_spend(o.get("orderer_email", ""), diff)
+        else:
+            budget.release(o.get("orderer_email", ""), -diff, budget.budget_for(o.get("role")))
+
+
 def _vendor_bill(o):
     """What the vendors actually billed for this order (from their replies), or
     None unless EVERY vendor on it said so."""
@@ -1427,19 +1681,31 @@ def _settle_actual(o):
     it moved. Returns billed - quoted (0 when equal or unknown)."""
     if o.get("payment") == "personal":
         return 0                                   # reconciled against the card payment instead
-    billed, quoted = _vendor_bill(o), o.get("_total_usd")
+    billed = _vendor_bill(o)
+    quoted = o.get("checkout_usd", o.get("_total_usd"))
     if billed is None or quoted is None:
         return 0
+    prev = float(o.get("_total_usd") or quoted)
+    o.setdefault("checkout_usd", quoted)                     # what it was at checkout, kept once
+    o.setdefault("checkout_total", o.get("total"))
+    o.setdefault("checkout_lines", list(o.get("lines") or []))
     o["vendor_billed"] = billed
     diff = round(billed - float(quoted), 2)
-    if abs(diff) < 0.01:
-        return 0
-    o["quoted_total"] = o.get("total")
-    o["lines"] = list(o.get("lines") or []) + [{
-        "desc": "Vendors' final bill was %s the price at checkout (%s)" % ("above" if diff > 0 else "below", o.get("total")),
-        "qty": "", "line": ("+" if diff > 0 else "-") + _money(abs(diff))}]
-    o["total"], o["_total_usd"] = _money(billed), billed
-    return diff
+    extra, left = [], diff
+    for vendor, tax in _unquoted_taxes(o):                 # named, so accounting can book it
+        extra.append({"desc": "Sales tax (%s)" % vendor, "qty": "", "line": _money(tax), "kind": "tax"})
+        left = round(left - tax, 2)
+    if abs(left) >= 0.01:
+        extra.append({"desc": "Vendor's final bill was %s the price at checkout (%s)"
+                              % ("above" if left > 0 else "below", o["checkout_total"]),
+                      "qty": "", "line": ("+" if left > 0 else "-") + _money(abs(left))})
+    o["lines"] = list(o["checkout_lines"]) + extra
+    if abs(diff) >= 0.01:
+        o["quoted_total"] = o["checkout_total"]
+        o["total"], o["_total_usd"] = _money(billed), billed
+    else:
+        o["total"], o["_total_usd"] = o["checkout_total"], quoted
+    return round(float(o["_total_usd"]) - prev, 2)
 
 
 def _swag_bills_mms(items):
@@ -1670,6 +1936,7 @@ def _fulfill_swag(order):
             st_o, po = printify.get_order(pid)
             if st_o == 200:
                 order["printify_result"]["charged"] = printify.charged(po)
+                order["printify_result"]["tax"] = printify.tax(po)
         except Exception:
             app.logger.exception("could not read Printify's bill for %s", pid)
         _printify_finish(order, pid)
@@ -1731,6 +1998,7 @@ def _fulfill_others(order, groups):
                 raise RuntimeError("Gelato rejected the order (%s): %s"
                                    % (st, (_r or {}).get("error") if isinstance(_r, dict) else _r))
             order["gelato_result"]["charged"] = gelato.charged(_r)
+            order["gelato_result"]["tax"] = gelato.tax(_r)
     return groups
 
 
@@ -1788,7 +2056,7 @@ def setrole(role):
     # the non-FSE safety net. Everyone else is a no-op.
     role = (role or "").lower()
     u = auth.current_user()
-    can = (not config.AUTH_ENABLED) or (u and u.get("can_preview"))
+    can = (not config.AUTH_ENABLED) or (u and u.get("admin_tools"))
     if can:
         if role in ("reset", "clear", "off", "me"):
             session.pop("role_override", None)
@@ -1812,7 +2080,7 @@ def actas():
     Each order records who really placed it (acted_by)."""
     u = auth.current_user()
     real = session.get("user") or {}
-    if not (u and u.get("can_preview") and real.get("email")):
+    if not (u and u.get("admin_tools") and real.get("email")):
         abort(404)
     nxt = auth.safe_next(request.form.get("next") or "/")
     if not hmac.compare_digest(request.form.get("t", ""), _decide_token(real["email"], "actas")):
@@ -1840,6 +2108,35 @@ def _actas_error(msg, nxt):
     return ("<p style='font:15px Segoe UI,Arial,sans-serif;margin:40px'>%s</p>"
             "<p style='font:15px Segoe UI,Arial,sans-serif;margin:0 40px'><a href='%s'>Back</a></p>"
             % (_h.escape(msg), _h.escape(nxt))), 400
+
+
+@app.route("/admin/tools", methods=["GET", "POST"])
+@auth.login_required
+def admin_tools():
+    """The hidden switch for the testing tools (Jayce, 2026-12-14): "remove the switch
+    between FSE/EMPLOYEE/MANAGER at the top unless I press something hidden somewhere
+    that only I can find. I want to treat this as any other employee once it's set up.
+    But I obv need to retain admin access for any changes or testing."
+    Off (the default): a ROLE_PREVIEW_EMAILS user sees and gets exactly what anyone with
+    their real role does. On: the View-as switch and "Test as another person" appear.
+    Reached by this address or by double-clicking the logo at the bottom of any page
+    (that link is only in the page for these users). 404 for everyone else."""
+    u = auth.current_user()
+    if not (u and u.get("can_preview")) or u.get("dev"):
+        abort(404)
+    real = ((session.get("user") or {}).get("email") or "").strip().lower()
+    if request.method == "POST":
+        if not hmac.compare_digest(request.form.get("t", ""), _decide_token(real, "admintools")):
+            return redirect("/admin/tools", code=303)
+        if request.form.get("on") == "1":
+            session["admin_tools"] = True
+        else:
+            for k in ("admin_tools", "role_override", "act_as"):
+                session.pop(k, None)
+        app.logger.warning("ADMIN TOOLS: %s turned them %s", real, "ON" if session.get("admin_tools") else "off")
+        return redirect(auth.safe_next(request.form.get("next") or "/admin/tools"), code=303)
+    return render_template("admin_tools.html", on=bool(u.get("admin_tools")),
+                           t=_decide_token(real, "admintools"))
 
 
 @app.route("/setuser/<email>")
@@ -2082,7 +2379,13 @@ def flyerpdf(cid):
 
 @app.route("/asset/<path:name>")
 def asset(name):
-    return send_from_directory(config.ASSET_DIR, name)
+    resp = send_from_directory(config.ASSET_DIR, name)
+    if name.startswith("products/"):
+        # Product pictures are re-rendered under the SAME file name (a corrected logo
+        # position, a sharper picture): make the browser re-check instead of showing an
+        # old copy. An unchanged file is a cheap 304.
+        resp.cache_control.no_cache = True
+    return resp
 
 @app.route("/api/card_front.png")
 def card_front_png():
@@ -2130,6 +2433,10 @@ def health():
         _run_later(_printify_sweep)                           # finish any held Printify order
     except Exception:
         app.logger.exception("could not start the Printify sweep")
+    try:
+        _run_later(_receipt_sweep)                            # finish any receipt still waiting
+    except Exception:
+        app.logger.exception("could not start the receipt sweep")
     # One public look at what the server will do with an order (no secrets: only
     # whether each key is SET). Check it before a live order: every vendor should
     # read {"mode": "live", "key": true}, and email_test_mode false.
@@ -2315,6 +2622,7 @@ def _place_print_lines(order):
                                 shipment_method=order.get("ship_method_uid"))
     if _vendor_ok(st, res):
         order["gelato_charged"] = gelato.charged(res)       # Gelato's own bill, for the receipt
+        order["gelato_tax"] = gelato.tax(res)
         if isinstance(res, dict) and res.get("recovered"):
             order["gelato_recovered"] = res.get("first_reply")
     return st, res, gid
@@ -2880,7 +3188,7 @@ def _place_approved(o, decider=None):
     d = decider or {}
     o["approver"] = d.get("email") or o.get("approver_pending", "approver")
     o["approver_name"] = d.get("name", "")
-    o["decided_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+    o["decided_at"] = _utcnow().isoformat(timespec="seconds")
     gstatus, gid, failed, greply = "", "", None, None
     if o.get("print_lines"):                       # business cards / documents
         gstatus, res, gid = _place_print_lines(o)
@@ -3145,7 +3453,7 @@ def approvals_decide(key):
         return redirect(back + "&msg=busy", code=303)     # a second click / second approver is on it
     decider = {"email": u.get("email", ""), "name": u.get("name", "")}
     reason = (request.form.get("reason") or "").strip()[:500]
-    now = datetime.datetime.now()
+    now = _utcnow()
     if action == "approve":
         placed, failed = [], []
         for m in _members(rec):

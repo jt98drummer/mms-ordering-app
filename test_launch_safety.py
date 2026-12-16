@@ -669,6 +669,8 @@ as_user("other@mms.com", config.ROLE_MANAGER, "Not Allowed")
 check("someone NOT on the preview list cannot act as anyone (404)",
       c.post("/actas", data={"email": "standin@mms.com", "t": app._decide_token("other@mms.com", "actas")}).status_code, 404)
 as_user("previewer@mms.com", config.ROLE_MANAGER, "Real Person")
+with c.session_transaction() as s:
+    s["admin_tools"] = True                       # the hidden testing tools, switched on
 c.post("/actas", data={"email": "standin@mms.com", "t": "forged", "next": "/"})
 check("a form without the right token changes nothing", acting(), None)
 r = c.post("/actas", data={"email": "nobody@mms.com", "t": TOK, "next": "/"})
@@ -748,6 +750,133 @@ r = c.post("/api/quote/swag", json={"items": [pf_line], "ship": dict(SHIP, state
 check("the cart's swag quote refuses an unknown state with the reason", (r.status_code, "two-letter" in (r.get_json() or {}).get("error", "")), (400, True))
 r = c.post("/api/checkout", json={"payment": "company", "items": [pf_line], "context": CTX, "ship": dict(SHIP, state="Iowx")})
 check("checkout refuses an unknown state before anything is ordered", (r.status_code, "two-letter" in (r.get_json() or {}).get("error", "")), (400, True))
+
+print("\n=== RECEIPTS: ACCOUNTING GETS WHAT THE VENDORS REALLY BILLED ===")
+# 2026-12-14: a receipt went out $2.50 short (Printify's sales tax wasn't known yet), and
+# Gelato's $0.77 tax showed as "Vendors' final bill was above the price at checkout".
+SENT, ALERTS = [], []
+_saved = (app._send, app._alert_ops, app._run_later, app.RECEIPT_POLL, app.RECEIPT_WAIT, printify.get_order,
+          config.PRINTIFY_MODE, config.PRINTIFY_API_KEY, config.GELATO_MODE, app.budget.add_spend)
+app._send = lambda msg: (SENT.append(msg) or True, "sent")
+app._alert_ops = lambda o, what, detail, placed=False: ALERTS.append((o.get("oid"), what))
+app._run_later = lambda fn: fn()
+app.RECEIPT_POLL, app.RECEIPT_WAIT = 0, 600
+config.PRINTIFY_MODE, config.PRINTIFY_API_KEY = "live", "test-key"
+SPENT = []
+app.budget.add_spend = lambda email, amt: SPENT.append((email, round(amt, 2)))
+
+
+def py_order(oid, role="employee"):
+    items, _e = app._price_items([py_line])
+    o = app._mk_order("Swag & Apparel", oid, {"name": "Sam Test", "email": "sam@mms.com", "role": role},
+                      "company", 1, [{"desc": "Items", "qty": "", "line": "$35.74"},
+                                     {"desc": "Shipping (Printify)", "qty": "", "line": "$5.79"}],
+                      CTX, dict(SHIP), "Sam Test", "placed", total="$41.53")
+    o.update(items=items, _total_usd=41.53, printify_order_id="PFY-" + oid, printify_result={"status": 200})
+    return o
+
+
+CALLS = []
+def fake_get(pid):
+    CALLS.append(pid)
+    if len(CALLS) < 3:
+        return 200, {"status": "cost-calculation"}
+    return 200, {"status": "on-hold", "total_price": 3574, "total_shipping": 579, "total_tax": 250}
+printify.get_order = fake_get
+o = py_order("SWAG-20261214-212633-001", role=config.ROLE_FSE)
+app._send_receipts([o])
+check("a live Printify bill still being calculated: the receipt WAITS for it, then goes out once",
+      (len(SENT), len(CALLS) >= 3, os.path.exists(app._receipt_todo_path(o["oid"]))), (1, True, False))
+html = SENT[-1]["html"] if SENT else ""
+check("...with Printify's real bill and its sales tax on its own line",
+      ("$44.03" in html, "Sales tax (Printify)" in html, "$2.50" in html, "final bill was" in html), (True, True, True, False))
+check("...and an FSE's budget carries the extra tax", SPENT, [("sam@mms.com", 2.5)])
+
+SENT.clear(); CALLS.clear()
+printify.get_order = lambda pid: (200, {"status": "cost-calculation"})
+app.RECEIPT_WAIT = 0
+o = py_order("SWAG-20261214-212633-002")
+app._send_receipts([o])
+html = SENT[-1]["html"] if SENT else ""
+check("a vendor that never reports: the receipt still goes, marked NOT CONFIRMED, and ops is told",
+      (len(SENT), "Not confirmed yet" in html, "Printify" in html, [a[0] for a in ALERTS]),
+      (1, True, True, ["SWAG-20261214-212633-002"]))
+
+SENT.clear(); ALERTS.clear()
+config.PRINTIFY_MODE = "draft"
+o = py_order("SWAG-20261214-212633-003")
+app._send_receipts([o])
+check("a test (draft) order never waits: nothing is billed", (len(SENT), "Not confirmed" in SENT[-1]["html"]), (1, False))
+
+config.GELATO_MODE = "live"
+g = {"payment": "company", "print_lines": [{"kind": "card"}], "_total_usd": 10.91, "total": "$10.91", "status": "placed",
+     "lines": [{"desc": "Printing", "qty": "", "line": "$4.53"}, {"desc": "Shipping - Standard", "qty": "", "line": "$6.38"}],
+     "gelato_charged": 11.68, "gelato_tax": 0.77}
+d1 = app._settle_actual(g)
+d2 = app._settle_actual(g)
+check("Gelato's tax is named 'Sales tax (Gelato)', not 'final bill was above'",
+      ([l["desc"] for l in g["lines"]], g["total"]), (["Printing", "Shipping - Standard", "Sales tax (Gelato)"], "$11.68"))
+check("settling twice changes nothing the second time (no double lines, no double budget)", (d1, d2, len(g["lines"])), (0.77, 0, 3))
+g2 = dict(g, gelato_charged=12.18, gelato_tax=0.77, lines=list(g["checkout_lines"]), _total_usd=10.91, total="$10.91")
+for k in ("checkout_usd", "checkout_total", "checkout_lines"):
+    g2.pop(k, None)
+app._settle_actual(g2)
+check("anything beyond the tax still gets its own 'final bill' line",
+      [(l["desc"].split(" (")[0], l["line"]) for l in g2["lines"][2:]],
+      [("Sales tax", "$0.77"), ("Vendor's final bill was above the price at checkout", "+$0.50")])
+check("a Gelato order record gives its tax", (gelato.tax({"receipts": [{"type": "contract", "total": 10.91, "totalVat": 0.77}]}),
+                                             gelato.charged({"receipts": [{"type": "contract", "total": 10.91, "totalVat": 0.77}]})),
+      (0.77, 11.68))
+(app._send, app._alert_ops, app._run_later, app.RECEIPT_POLL, app.RECEIPT_WAIT, printify.get_order,
+ config.PRINTIFY_MODE, config.PRINTIFY_API_KEY, config.GELATO_MODE, app.budget.add_spend) = _saved
+
+print("\n=== TIMES ARE MMS LOCAL TIME ===")
+check("an order number's UTC time shows as Central time",
+      (app._when("PRNT-20261214-222228-087"), app._when("X-20260715-170000-001")),
+      ("Dec 14, 2026 at 4:22 PM CST", "Jul 15, 2026 at 12:00 PM CDT"))
+check("an approved order's receipt says when it was requested AND when it was approved",
+      app._placed_facts({"oid": "PRNT-20261214-222228-087", "decided_at": "2026-12-14T23:28:50"}),
+      [("Requested", "Dec 14, 2026 at 4:22 PM CST"), ("Approved", "Dec 14, 2026 at 5:28 PM CST")])
+check("new order numbers are UTC, whatever the server's clock zone",
+      abs((app._utcnow() - datetime.datetime.strptime(app._oid("T")[2:17], "%Y%m%d-%H%M%S")).total_seconds()) < 5, True)
+
+print("\n=== TESTING TOOLS ARE HIDDEN UNTIL SWITCHED ON ===")
+# Jayce, 2026-12-14: "remove the switch between FSE/EMPLOYEE/MANAGER at the top unless I
+# press something hidden somewhere that only I can find ... I obv need to retain admin access"
+config.ROLE_PREVIEW_EMAILS.add("previewer@mms.com")
+as_user("previewer@mms.com", config.ROLE_MANAGER, "Real Person")
+with c.session_transaction() as s_:
+    for k in ("admin_tools", "role_override", "act_as"):
+        s_.pop(k, None)                           # a fresh sign-in: nothing switched on
+page = c.get("/").get_data(as_text=True)
+check("switched off (the default): no View-as switch and no 'Test as another person'",
+      ('aria-label="Role preview' in page, 'action="/actas"' in page), (False, False))
+c.get("/setrole/employee")
+with c:
+    c.get("/health"); ME = app.auth.current_user()
+check("...and a role preview can't be switched on behind its back", ME["role"], config.ROLE_MANAGER)
+check("the hidden way in is in your pages only (double-click the bottom logo)", "location.href='/admin/tools'" in page, True)
+TT = app._decide_token("previewer@mms.com", "admintools")
+c.post("/admin/tools", data={"on": "1", "t": "forged"})
+with c.session_transaction() as s:
+    check("a forged form changes nothing", s.get("admin_tools"), None)
+r = c.post("/admin/tools", data={"on": "1", "t": TT, "next": "/"})
+page = c.get("/").get_data(as_text=True)
+check("switched on: the View-as switch and 'Test as another person' appear",
+      (r.status_code, 'aria-label="Role preview' in page, 'action="/actas"' in page), (303, True, True))
+c.get("/setrole/employee")
+with c.session_transaction() as s:
+    s["act_as"] = {"email": "standin@mms.com", "name": "Stand In", "manager_email": "b@mms.com"}
+c.post("/admin/tools", data={"on": "0", "t": TT, "next": "/"})
+with c:
+    c.get("/health"); ME = app.auth.current_user()
+check("switched off again: back to your real role, not acting as anyone",
+      (ME["role"], ME["email"], ME.get("acting_as"), ME.get("admin_tools")), (config.ROLE_MANAGER, "previewer@mms.com", None, False))
+as_user("other@mms.com", config.ROLE_EMPLOYEE, "Not Allowed")
+page = c.get("/").get_data(as_text=True)
+check("nobody else can open it or sees the way in",
+      (c.get("/admin/tools").status_code, "/admin/tools" in page), (404, False))
+config.ROLE_PREVIEW_EMAILS.discard("previewer@mms.com")
 
 print("\n" + ("ALL LAUNCH-SAFETY CHECKS PASSED" if not FAILS else "%d FAILED: %s" % (len(FAILS), FAILS)))
 sys.exit(1 if FAILS else 0)
