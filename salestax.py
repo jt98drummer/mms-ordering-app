@@ -12,9 +12,10 @@ from three read-only Printful cost estimates (nothing is ordered):
   - ONE can cooler  -> whether shipping is taxed there (it is most of that bill)
   - 40 tees         -> the clothing rate (Minnesota, for one, doesn't tax clothing)
 
-Checked against real bills to Des Moines: Printify $2.50 on $35.74 of items (items only,
-Iowa doesn't tax shipping); Gelato $0.77 on $4.93 of printing + $5.98 shipping (it taxes
-BOTH, each rounded).
+Checked against real bills. Des Moines: Printify $2.50 on $35.74 of items (items only, Iowa
+doesn't tax shipping); Gelato $0.77 on $4.93 of printing + $5.98 shipping (it taxes BOTH,
+each rounded). Bloomington MN: Printify $0.78 on a $29.30 polo (clothing: no tax there), a
+$6.40 mug and $13.08 shipping. Only the mug's SHARE of the shipping is taxed (we say $0.79).
 
 It is an ESTIMATE and is labelled as one. Once the vendors bill, app._settle_actual swaps
 it for their own figure on the order and its receipt. When Printful can't answer there is
@@ -126,13 +127,13 @@ def _cents(x):
 
 def printify_tax(ship, goods, clothing, shipping):
     """Estimated tax (cents) on a Printify order. goods / clothing / shipping in dollars.
-    Shipping is taxed where the state taxes it, at the rate of what's in the box."""
+    Where the state taxes shipping, each item's share of it (by price) is taxed like the item."""
     r = rates(ship)
     if r is None:
         return None
     t = goods * r["goods"] + clothing * r["clothing"]
-    if r["shipping"]:
-        t += shipping * max(r["goods"] if goods else 0, r["clothing"] if clothing else 0)
+    if r["shipping"] and goods + clothing > 0:
+        t += shipping * t / (goods + clothing)
     return _cents(t)
 
 

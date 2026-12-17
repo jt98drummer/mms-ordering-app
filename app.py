@@ -754,8 +754,8 @@ def _receipt_message(orders):
 def _send_receipts(orders):
     """Send the ONE receipt for these orders (see _receipt_message). Accounting's
     receipt must equal the card charges, so while a LIVE vendor hasn't yet said what
-    it bills (Printify needs seconds to minutes to work out sales tax; 2026-12-14 a
-    receipt went out $2.50 short), the receipt waits for it (_hold_receipt)."""
+    it bills (Printify needs seconds to minutes to work out sales tax; receipts went out
+    $2.50 short on 2026-12-14 and $0.78 short on 12-17), it waits (_hold_receipt)."""
     orders = [o for o in orders if o]
     if not orders:
         return False
@@ -772,7 +772,7 @@ def _send_receipts_now(orders):
     return sent
 
 
-RECEIPT_WAIT = 600          # seconds a receipt waits for every live vendor's real bill
+RECEIPT_WAIT = 1800         # seconds a receipt waits for every live vendor's real bill
 RECEIPT_POLL = 20           # how often it asks them again (tests set both to 0)
 
 
@@ -817,6 +817,8 @@ def _receipt_try(path, final=False):
     orders = todo.get("orders") or []
     for o in orders:
         _refresh_bills(o)
+        if final:
+            _accept_untaxed_bill(o)
     missing = {o["oid"]: _bill_missing(o) for o in orders if _bill_missing(o)}
     if missing and not final:
         with open(path, "w") as f:
@@ -1635,6 +1637,24 @@ def _bill_missing(o):
     return miss
 
 
+def _note_printify_bill(o, po):
+    """Record Printify's bill from its order record, but only once it is final
+    (printify.bill_final). Until then the order keeps our estimate, and a live receipt waits."""
+    rec = o.setdefault("printify_result", {})
+    if printify.bill_final(po, rec.get("seen")):
+        rec.update(charged=printify.charged(po), tax=printify.tax(po))
+    rec["seen"] = printify.charged(po)
+
+
+def _accept_untaxed_bill(o):
+    """The wait is over and Printify still shows no tax. Where our own estimate is $0 too (no
+    sales tax there, or clothing in Minnesota) that IS its bill. Anywhere else it isn't."""
+    rec = o.get("printify_result") or {}
+    expected = any(l.get("kind") == "tax_est" and l.get("vendor") == "Printify" for l in o.get("lines") or [])
+    if "printify" in _bill_missing(o) and rec.get("seen") is not None and not expected:
+        rec.update(charged=rec["seen"], tax=0.0)
+
+
 def _refresh_bills(o):
     """Ask each vendor whose bill is still missing for its record again (read-only)."""
     for ch in _bill_missing(o):
@@ -1642,7 +1662,7 @@ def _refresh_bills(o):
             if ch == "printify" and o.get("printify_order_id"):
                 st, po = printify.get_order(o["printify_order_id"])
                 if st == 200:
-                    o.setdefault("printify_result", {}).update(charged=printify.charged(po), tax=printify.tax(po))
+                    _note_printify_bill(o, po)
             elif ch == "printful":
                 pid = (o.get("printful_result") or {}).get("id")
                 rec = None
@@ -1973,14 +1993,13 @@ def _fulfill_swag(order):
             _printify_cancel(order, pid, "another vendor rejected its part: %s" % e)
         raise
     if pid:
-        # What Printify will bill (items + shipping + tax) is known once it has
-        # finished calculating: record it before releasing, for the receipt.
+        # What Printify will bill (items + shipping + tax). Usually too early to be final:
+        # then the receipt waits for it (_hold_receipt).
         try:
             printify.wait_until_ready(pid, max_wait=12)
             st_o, po = printify.get_order(pid)
             if st_o == 200:
-                order["printify_result"]["charged"] = printify.charged(po)
-                order["printify_result"]["tax"] = printify.tax(po)
+                _note_printify_bill(order, po)
         except Exception:
             app.logger.exception("could not read Printify's bill for %s", pid)
         _printify_finish(order, pid)
@@ -2300,7 +2319,7 @@ STORE_CATS = [
     ("hats", "Hats", "Apparel", ["Headwear"],
      "The Richardson 112 trucker, caps and a knit beanie.", ["ap10", "ap21", "ap11"]),
     ("drinkware", "Drinkware", "Swag", ["Drinkware"],
-     "Tumblers, a sport bottle, a coffee mug and a can-shaped glass.", ["ev20", "ev22", "ev19"]),
+     "Tumblers, water bottles, glasses and a coffee mug.", ["ev20", "ev22", "ev19"]),
     ("office", "Office & Bags", "Swag", ["Office", "Bags"],
      "A backpack, hardcover journal and mouse pad.", ["ev16", "ev7", "ev8"]),
     ("giveaways", "Event Giveaways", "Swag", ["Giveaways", "Events"],

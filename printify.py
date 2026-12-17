@@ -222,6 +222,19 @@ def tax(order):
         return None
 
 
+def bill_final(order, seen=None):
+    """Is this order record's total really what Printify will charge? Leaving
+    "cost-calculation" is NOT enough: 2026-12-17 a record read "on-hold" 3 seconds after
+    the order, total_tax 0, and the $0.78 tax appeared later, so accounting's receipt was
+    short. Final means: it went to production (that's when Printify charges the card), or
+    it has its tax AND says the same total as the last time we looked (`seen`)."""
+    if charged(order) is None:
+        return False
+    if order.get("sent_to_production_at"):
+        return True
+    return bool(tax(order)) and seen is not None and abs(charged(order) - float(seen)) < 0.005
+
+
 def send_to_production(order_id):
     return _req("POST", "/shops/%s/orders/%s/send_to_production.json" % (shop_id(), order_id), {})
 

@@ -2,14 +2,35 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — 2026-12-16: cheaper drinkware + sales tax in the cart (pushed 2026-12-17; needs a Render Manual Deploy)
+## 👉 START HERE — 2026-12-17: all drinkware back, receipt timing fixed, prices re-checked (pushed 2026-12-17; needs a Render Manual Deploy)
+
+Jayce: "just because I wanted to get cheaper items into the store doesn't mean you needed to remove the old ones. We can
+have a range of pricing". **Adding cheaper items never means retiring the dearer ones: ask first.** ev5, ev6, ev15, ev17
+and ev18 are back on sale (10 drinkware items, 41 published).
+
+- **Receipt bug (a real one, $0.78 short):** Printify's order record leaves `cost-calculation` within seconds with
+  `total_tax` still 0 and fills the tax in later. `_fulfill_swag` took that as the final bill. Now
+  `printify.bill_final()` decides: in production, or tax present AND the same total on two looks. Until then the
+  receipt waits (up to 30 min), then goes out with our ESTIMATE marked "Not confirmed yet", never as $0 tax.
+- **Minnesota tax:** shipping is taxed only for the taxable items' share of the order. Second real bill:
+  $0.78 billed, $0.79 estimated (was $1.76).
+- **Both vendors now add $0.40 to every order's shipping.** It isn't in Printify's catalog shipping profiles, so
+  `tools/refresh_prices.py` now takes Printify's live quotes. `ship_first` is only used for the cart's first total,
+  before an address is typed; after that the cart asks the vendors live.
+- `refresh_prices.py --write` also waits out Printful's per-minute limit instead of skipping items, and keeps the
+  last price of a sold-out size. 1,302 Printify size x color costs and every Printful size checked: all right.
+- Sold out and taken off sale: mm1020 Anchor Grey Heather M-2XL, s608 Royal/Classic Navy 4XL.
+- An order reaches production about a MINUTE after it's placed, and Printify then refuses to cancel. Offered Jayce a
+  30-minute hold with a Cancel button (no answer yet).
+
+## 2026-12-16: cheaper drinkware + sales tax in the cart (pushed and live 2026-12-17)
 
 Jayce: "every drinkware option is over $20 which is insane"; then "Swap the drinkware. Only swap the richardson
 truck hat if the one on printify also does embroidery and looks exactly the same".
 
 **Drinkware now** (one delivered to Des Moines, tax included): mug `ev22` $14.54 · sport bottle `ev21` $18.88 ·
-can glass `ev19` $19.28 · steel tumbler `ev20` $26.22 · straw tumbler `ev4` (unchanged). Unpublished: ev5, ev6, ev15,
-ev17, ev18 (in `gen_printify.RETIRE`).
+can glass `ev19` $19.28 · steel tumbler `ev20` $26.22 · pint glass `ev15` $27.62 · straw tumbler `ev4` $29.30 ·
+`ev5` $34.62 · `ev6` $37.39 · CamelBak `ev17` $38.98 · copper bottle `ev18` $39.25.
 - ev20-ev22 are Printify, made by three DIFFERENT print shops (86 / 75 / 99; all apparel is 217), each in both logo
   editions. `gen_printify.SWAG` holds what a non-garment needs: colours/sizes sold, `layout` (the mug's logo is on
   BOTH sides: a centred one faces away from everyone), `logo_on` (a "Navy" mug is WHITE where the logo goes;

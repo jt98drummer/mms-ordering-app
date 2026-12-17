@@ -16,11 +16,12 @@ created or changed at either vendor.
                   One-time fees (embroidery digitization) and sales tax are reported:
                   they're per order, not per item, so they stay out of the item price.
   Printify items  price / price_by_size from the cost Printify charges for each variant
-                  of OUR product (what an order is billed), shipping from the product's
-                  US shipping profile.
+                  of OUR product (what an order is billed), shipping from Printify's live
+                  quote for 1 and 3 units. NOT its catalog's shipping profiles: they leave
+                  out a fee it adds to every order ($0.40, found 2026-12-17).
 Cards and documents are not here: Gelato prices them live at checkout.
 """
-import json, os, sys
+import json, os, sys, time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
@@ -50,7 +51,11 @@ def printful_check(it):
     items, rcpt = app._printful_parts({"_ship": {}, "oid": "PRICE-CHECK"}, [line])
     if not items:
         return None, None, "could not build the order line"
-    st, res = printful.estimate_costs(items, RCPT)
+    for _try in range(4):
+        st, res = printful.estimate_costs(items, RCPT)
+        if st != 429:
+            break
+        time.sleep(62)                          # Printful's limit is per minute: wait it out
     costs = ((res or {}).get("result") or {}).get("costs") if isinstance(res, dict) else None
     if not costs:
         return None, None, "estimate failed (%s): %s" % (st, str(res)[:160])
@@ -78,6 +83,24 @@ def refresh_printful(items):
             (", plus $%.2f once per order (digitization / fees)" % once) if once else "", note))
 
 
+def printify_shipping(pz):
+    """((first unit, each extra unit), note) from Printify's live Standard quotes, checked
+    on the first and last variant (they could ship at different rates)."""
+    to = {"name": "MMS", "address": RCPT["address1"], "city": RCPT["city"], "state": RCPT["state_code"],
+          "postCode": RCPT["zip"], "country": "US"}
+    vids, got = list((pz.get("variants") or {}).values()), []
+    for vid in dict.fromkeys([vids[0], vids[-1]]):
+        q = []
+        for n in (1, 3):
+            rates, why = printify.shipping_rates(
+                [{"product_id": pz["product_id"], "variant_id": vid, "quantity": n}], to)
+            if not rates:
+                return None, "no live quote, left as it was (%s)" % why
+            q.append(rates["standard"])
+        got.append((q[0], round((q[1] - q[0]) / 2, 2)))
+    return max(got), ("differs by size / color: %s" % got if len(set(got)) > 1 else "")
+
+
 def refresh_printify(items):
     for it in items:
         if it.get("fulfillment") != "printify" or not it.get("published"):
@@ -100,15 +123,14 @@ def refresh_printify(items):
         sizes = [s for s in (it.get("sizes") or sorted(cost, key=size_key)) if s in cost]
         reg = [cost[s] for s in sizes if size_key(s) <= SIZE_ORDER.index("XL")]
         it["price"] = round(min(reg or cost.values()), 2)
-        it["price_by_size"] = {s: round(cost[s], 2) for s in sizes}
-        st, ship = printify.blueprint_shipping(pz["blueprint_id"], pz["print_provider_id"])
-        us = [p for p in (ship or {}).get("profiles", []) if p.get("countries") == ["US"]
-              and set(p.get("variant_ids", [])) & ours] if st == 200 else []
-        if us:
-            it["ship_first"] = round(max(p["first_item"]["cost"] for p in us) / 100.0, 2)
-            it["ship_addl"] = round(max(p["additional_items"]["cost"] for p in us) / 100.0, 2)
-        else:
-            print("  %-7s no US shipping profile found: shipping left as it was" % it["id"])
+        was = it.get("price_by_size") or {}           # a sold-out size keeps its last price
+        it["price_by_size"] = {s: round(cost.get(s, was.get(s)), 2)
+                               for s in (it.get("sizes") or sizes) if s in cost or s in was}
+        ship, why = printify_shipping(pz)
+        if ship:
+            it["ship_first"], it["ship_addl"] = ship
+        if why:
+            print("  %-7s SHIPPING: %s" % (it["id"], why))
         print("  %-7s $%.2f  sizes %s  ship $%s/+$%s" % (it["id"], it["price"], it["price_by_size"],
                                                         it.get("ship_first"), it.get("ship_addl")))
 

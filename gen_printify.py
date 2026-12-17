@@ -112,8 +112,7 @@ SWAG = {
 }
 
 # The Printful apparel these picks replace (Jayce: "orient what we currently have around the ideas").
-RETIRE = ["ap1", "ap2", "ap8", "ap9", "ap12", "ap13", "ap14", "ap15", "ap17", "ap18", "ap19", "ap20",
-          "ev5", "ev6", "ev15", "ev17", "ev18"]        # drinkware over $25 delivered (2026-12-16)
+RETIRE = ["ap1", "ap2", "ap8", "ap9", "ap12", "ap13", "ap14", "ap15", "ap17", "ap18", "ap19", "ap20"]
 
 
 def vendor_name(brand, title):

@@ -96,8 +96,9 @@ check("...and on both sides, so it faces whoever holds it and whoever sits acros
       [s_[0] for s_ in app.SWAG_BY_ID["ev22"]["printify"]["layout"]], [0.2, 0.8])
 check("drinkware is one price per size: no colour that costs more is sold at the lower price",
       [(s_["id"], len(s_["sizes"])) for s_ in PZ if s_["category"] == "Drinkware"], [("ev20", 1), ("ev21", 1), ("ev22", 1)])
-check("the drinkware that cost over $25 delivered is gone",
-      [i for i in ("ev5", "ev6", "ev15", "ev17", "ev18") if app.SWAG_BY_ID[i].get("published")], [])
+check("the pricier drinkware is sold next to the cheaper: a range of prices (Jayce, 2026-12-17)",
+      [i for i in ("ev4", "ev5", "ev6", "ev15", "ev17", "ev18", "ev19", "ev20", "ev21", "ev22")
+       if not app.SWAG_BY_ID[i].get("published")], [])
 check("replaced Printful apparel is unpublished",
       [i for i in ("ap1", "ap2", "ap8", "ap9", "ap12", "ap13", "ap14", "ap15", "ap17", "ap18", "ap19", "ap20")
        if app.SWAG_BY_ID[i].get("published")], [])
@@ -132,7 +133,8 @@ def _status():
     if st == "cost-calculation":                    # Printify knows no totals yet
         return 200, {"status": st}
     # Once calculated, Printify's record carries its bill (a live receipt waits for it).
-    return 200, {"status": st, "total_price": 3096, "total_shipping": 579, "total_tax": 0}
+    return 200, {"status": st, "total_price": 3096, "total_shipping": 579, "total_tax": 0,
+                 "sent_to_production_at": "2026-12-17 21:28:54+00:00"}
 
 
 REPLY["/orders/pz-order-1.json"] = _status

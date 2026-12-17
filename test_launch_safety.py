@@ -778,15 +778,17 @@ def py_order(oid, role="employee"):
 
 CALLS = []
 def fake_get(pid):
+    """What Printify really reports (2026-12-17): a total with NO tax seconds after the order, the tax later."""
     CALLS.append(pid)
     if len(CALLS) < 3:
         return 200, {"status": "cost-calculation"}
-    return 200, {"status": "on-hold", "total_price": 3574, "total_shipping": 579, "total_tax": 250}
+    return 200, {"status": "on-hold", "total_price": 3574, "total_shipping": 579, "total_tax": 0 if len(CALLS) < 6 else 250}
 printify.get_order = fake_get
 o = py_order("SWAG-20261214-212633-001", role=config.ROLE_FSE)
 app._send_receipts([o])
 check("a live Printify bill still being calculated: the receipt WAITS for it, then goes out once",
       (len(SENT), len(CALLS) >= 3, os.path.exists(app._receipt_todo_path(o["oid"]))), (1, True, False))
+check("...and a total that shows no tax YET is not taken as the final bill", len(CALLS), 7)
 html = SENT[-1]["html"] if SENT else ""
 check("...with Printify's real bill and its sales tax on its own line",
       ("$44.03" in html, "Sales tax (Printify)" in html, "$2.50" in html, "final bill was" in html), (True, True, True, False))
@@ -801,6 +803,30 @@ html = SENT[-1]["html"] if SENT else ""
 check("a vendor that never reports: the receipt still goes, marked NOT CONFIRMED, and ops is told",
       (len(SENT), "Not confirmed yet" in html, "Printify" in html, [a[0] for a in ALERTS]),
       (1, True, True, ["SWAG-20261214-212633-002"]))
+
+# 2026-12-17: the receipt said $48.78, Printify charged $49.56. Its record was read 3 seconds
+# after the order ("on-hold", tax 0) and taken as final.
+REC = lambda **k: dict({"status": "on-hold", "total_price": 3570, "total_shipping": 1308, "total_tax": 0}, **k)
+check("Printify's bill is final only in production, or with its tax AND unchanged since the last look",
+      [printify.bill_final(REC()), printify.bill_final(REC(), 48.78), printify.bill_final(REC(total_tax=78), 48.78),
+       printify.bill_final(REC(total_tax=78), 49.56), printify.bill_final(REC(sent_to_production_at="2026-12-17")),
+       printify.bill_final({"status": "cost-calculation"}, 1)], [False, False, False, True, True, False])
+
+SENT.clear(); ALERTS.clear()
+printify.get_order = lambda pid: (200, {"status": "on-hold", "total_price": 3574, "total_shipping": 579, "total_tax": 0})
+o = py_order("SWAG-20261217-212747-004")
+o["lines"].append(app._est_tax_line("Printify", 2.5))
+o.update(total="$44.03", _total_usd=44.03)
+app._send_receipts([o])
+html = SENT[-1]["html"] if SENT else ""
+check("tax expected but never reported: the receipt keeps our estimate, marked NOT CONFIRMED, never $0 tax",
+      ("$44.03" in html, "estimated" in html, "Not confirmed yet" in html, len(ALERTS)), (True, True, True, 1))
+SENT.clear(); ALERTS.clear()
+o = py_order("SWAG-20261217-212747-005")
+app._send_receipts([o])
+html = SENT[-1]["html"] if SENT else ""
+check("no tax expected there (Oregon, clothing in Minnesota) and none billed: a normal receipt, no alarm",
+      (len(SENT), "$41.53" in html, "Not confirmed" in html, ALERTS), (1, True, False, []))
 
 SENT.clear(); ALERTS.clear()
 config.PRINTIFY_MODE = "draft"
@@ -861,6 +887,9 @@ check("the rate is right where clothing or shipping is taxed differently",
        {"goods": 0.105, "clothing": 0.105, "shipping": True}, {"goods": 0.0, "clothing": 0.0, "shipping": False}])
 check("it gives the two real bills to Des Moines to the cent (Printify $2.50, Gelato $0.77)",
       (salestax.printify_tax(at("IA", "50309"), 0, 35.74, 5.79), salestax.gelato_tax(at("IA", "50309"), 4.93, 5.98)), (250, 77))
+check("Minnesota: clothing isn't taxed, and shipping only for the mug's share of the order "
+      "(a real bill: $0.78; taxing all of the shipping gave $1.76)",
+      abs(salestax.printify_tax(at("MN", "55343"), 6.40, 29.30, 13.08) - 78) <= 1, True)
 n_est = len(ESTS)
 salestax._mem.clear()
 salestax.rates(at("IA", "50309"))
