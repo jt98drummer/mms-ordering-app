@@ -505,7 +505,7 @@ check("...listing BOTH vendor orders",
       bool(m) and "Business Cards & Documents" in _shown(m[0]["html"]) and "Swag & Apparel" in _shown(m[0]["html"]),
       True)
 check("...with a combined total", bool(m) and "Combined total" in m[0]["html"], True)
-check("...and says the total includes shipping and fees", bool(m) and "shipping &amp; fees included" in m[0]["html"], True)
+check("...and says the total includes shipping, fees and tax", bool(m) and "shipping, fees &amp; tax included" in m[0]["html"], True)
 check("no receipts while waiting for approval", RECEIPTS, [])
 key = j.get("approval_key")
 html_ = m[0]["html"].replace("&amp;", "&") if m else ""

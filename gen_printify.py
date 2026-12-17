@@ -8,6 +8,7 @@ Build the Printify apparel line (Jayce's launch picks, 2026-12-01).
   python gen_printify.py edition [key ...] build the products for ANOTHER logo edition (LOGO_EDITION=75th):
                                            same garments, colours and sizes as the standard products, with
                                            that edition's logo. The standard products are left alone.
+  python gen_printify.py scenes [key ...]  lifestyle pictures of the drinkware, for the edition in force
   python gen_printify.py leadtimes         freeze what the delivery estimate needs per item (printify.lead):
                                            Printify's average business days to make it, the days it allows
                                            itself to ship, and standard transit days in the US. Re-run when
@@ -72,10 +73,47 @@ PICKS = [
      "Mercer+Mettle quilted full-zip jacket, a dressier layer for customer visits. MMS embroidered on the left chest."),
     ("aa9410", "MMS Heavyweight Long Sleeve Pocket Tee", "T-Shirts", 6175, 217, PRINT, "left_pocket_dtf", 1, "front", "Black",
      "American Apparel super heavyweight cotton long sleeve tee with a chest pocket. MMS printed on the pocket."),
+    # Drinkware (Jayce, 2026-12-16: "every drinkware option is over $20 which is insane")
+    ("ev20", "MMS 20oz Tumbler", "Drinkware", 966, 86, PRINT, "front", 0.27, "front", "White",
+     "Stainless steel 20oz tumbler with a clear sliding lid. MMS printed on the front."),
+    ("ev21", "MMS Sport Bottle", "Drinkware", 614, 75, PRINT, "front", 0.27, "front", "Clear",
+     "Clear 20oz Tritan plastic sport bottle with a straw lid. MMS printed on the front."),
+    ("ev22", "MMS Coffee Mug", "Drinkware", 635, 99, PRINT, "front", 0.31, "right", "Navy",
+     "White 11oz ceramic mug with a coloured inside and handle. MMS printed on both sides."),
 ]
 
+# What a non-apparel pick needs beyond the tuple above:
+#   colours / sizes - sell only these (default: everything Printify has in stock)
+#   layout  - where the logo goes: [(x, y, scale), ...] as shares of the print area, one per
+#             copy of the logo (default: one, centred, at the pick's scale). A mug's print area
+#             wraps from one side of the handle to the other: a logo in the MIDDLE faces away
+#             from whoever holds it and from both sides only half shows, so it goes on each side.
+#   logo_on - the surface the logo is printed on when that isn't the colour's own shade (a
+#             "Navy" mug is white outside). The contrast rule uses it.
+#   name    - the store's name for it, when the vendor's title lists sizes we don't sell
+#   text    - [(vendor's words, ours)]: description lines that aren't true of what we sell
+#   views   - extra vendor pictures for the gallery {camera: view name} (gen_views.py). Only ones
+#             that show the WHOLE logo or none: a side view with half a logo looks like a misprint
+#   scenes  - lifestyle pictures {camera: view name}; Printify only returns them in the answer to
+#             "create product", then drops them, so `gen_printify.py scenes` fetches them
+# The mug is 11oz only and the tumbler white only because the store prices an item by SIZE:
+# 15oz mugs ship for more, silver tumblers cost $1.74 more, black ones were sold out.
+SWAG = {
+    "ev20": {"colours": ["White"], "views": {}, "scenes": {"context-2": "scene"},
+             "text": [("for higher color fidelity we recommend oversaturating your colors or overall image. ", ""),
+                      ("less bright than on the mockup, ", "less bright than in the picture. ")]},
+    "ev21": {"colours": ["Clear"], "views": {}, "scenes": {"opened": "opened"}},
+    "ev22": {"name": "Accent Coffee Mug, 11oz",          # Printify's title says "(11, 15oz)"
+             "colours": ["Navy", "Black", "Red"], "sizes": ["11oz"], "logo_on": "#ffffff",
+             "layout": [(0.2, 0.5, 0.31), (0.8, 0.5, 0.31)],
+             "views": {"left": "left"}, "scenes": {"context-1": "scene"},
+             "text": [("Available in two generous sizes, 11oz (0.33 l) and 15oz (0.44 l), this mug", "This 11oz (0.33 l) mug"),
+                      ("Available in two sizes: 11oz (0.33 l) and 15oz (0.44 l)", "Size: 11oz (0.33 l)")]},
+}
+
 # The Printful apparel these picks replace (Jayce: "orient what we currently have around the ideas").
-RETIRE = ["ap1", "ap2", "ap8", "ap9", "ap12", "ap13", "ap14", "ap15", "ap17", "ap18", "ap19", "ap20"]
+RETIRE = ["ap1", "ap2", "ap8", "ap9", "ap12", "ap13", "ap14", "ap15", "ap17", "ap18", "ap19", "ap20",
+          "ev5", "ev6", "ev15", "ev17", "ev18"]        # drinkware over $25 delivered (2026-12-16)
 
 
 def vendor_name(brand, title):
@@ -159,20 +197,27 @@ def colour_hexes(product):
     return out
 
 
-def product_body(title, desc, bp, pp, variants, groups, position, scale):
-    """groups: {logo_key: [variant ids]}"""
+def product_body(title, desc, bp, pp, variants, groups, position, scale, layout=None):
+    """groups: {logo_key: [variant ids]}; layout: see SWAG (one centred logo by default)"""
+    spots = [tuple(s) for s in layout or [(0.5, 0.5, scale)]]
     return {"title": title, "description": desc, "blueprint_id": bp, "print_provider_id": pp,
             "variants": [{"id": v, "price": 19999, "is_enabled": True} for v in variants],
             "print_areas": [{"variant_ids": vids, "placeholders": [{"position": position, "images": [
-                {"id": upload(k), "x": 0.5, "y": 0.5, "scale": scale, "angle": 0}]}]}
+                {"id": upload(k), "x": x, "y": y, "scale": s, "angle": 0} for x, y, s in spots]}]}
                 for k, vids in groups.items() if vids]}
 
 
 def build(pick):
     key, name, cat, bp, pp, dec, pos, scale, camera, default_colour, desc = pick
+    extra = SWAG.get(key) or {}
+    layout = extra.get("layout")
     st, cat_v = printify.blueprint_variants(bp, pp)
     cat_v = must(st, cat_v, "variants %s" % bp)
     vlist = cat_v.get("variants", cat_v) if isinstance(cat_v, dict) else cat_v
+    vlist = [v for v in vlist if v["options"].get("color") in (extra.get("colours") or [v["options"].get("color")])
+             and v["options"].get("size") in (extra.get("sizes") or [v["options"].get("size")])]
+    if not vlist:
+        raise RuntimeError("%s: none of the colours / sizes we want are in stock at Printify" % key)
     vinfo = {v["id"]: v["options"] for v in vlist}
     all_ids = list(vinfo)
 
@@ -200,7 +245,8 @@ def build(pick):
     # 2. DECIDE colours + logo per colour
     logos, dropped = {}, []
     for colour in sorted({o.get("color") for o in vinfo.values()}):
-        lk = logo_for(dec, colour, hexes.get(colour) or [branding.color_hex(colour)])
+        lk = logo_for(dec, colour, [extra["logo_on"]] if extra.get("logo_on")
+                      else hexes.get(colour) or [branding.color_hex(colour)])
         (logos.__setitem__(colour, lk) if lk else dropped.append(colour))
     if not logos:
         raise RuntimeError("%s: no colour takes an MMS logo" % key)
@@ -224,7 +270,7 @@ def build(pick):
             keep_ids.append(vid)
 
     # 3. CREATE the store product
-    st, prod = printify.create_product(product_body(name, desc, bp, pp, keep_ids, groups, pos, scale))
+    st, prod = printify.create_product(product_body(name, desc, bp, pp, keep_ids, groups, pos, scale, layout))
     prod = must(st, prod, "product %s" % key)
 
     # 4. FREEZE costs, sizes, variant ids, shipping
@@ -271,8 +317,9 @@ def build(pick):
     bpd = bpd if st == 200 and isinstance(bpd, dict) else {}
     paras, specs = vendor_text(bpd.get("description", ""))
     entry = {
-        "id": key, "name": vendor_name(bpd.get("brand"), bpd.get("title")) or name, "group": "Apparel",
-        "category": cat, "icon": "shirt", "gender": gender_of(bpd.get("title") or name),
+        "id": key, "name": extra.get("name") or vendor_name(bpd.get("brand"), bpd.get("title")) or name,
+        "group": "Swag" if extra else "Apparel", "category": cat, "icon": "cup" if extra else "shirt",
+        **({} if extra else {"gender": gender_of(bpd.get("title") or name)}),
         "specs": specs, "desc_source": "printify",
         "colors": colours, "sizes": sizes, "price": round(min(reg or cost.values()), 2),
         "price_by_size": {s: round(cost[s], 2) for s in sizes},
@@ -283,8 +330,12 @@ def build(pick):
         "sizes_by_color": {c: [z for z in sizes if "%s|%s" % (c, z) in variants] for c in colours},
         "ship_first": round(ship_first, 2), "ship_addl": round(ship_addl, 2),
         "printify": {"blueprint_id": bp, "print_provider_id": pp, "product_id": prod["id"],
-                     "position": pos, "scale": scale, "variants": variants},
+                     "position": pos, "scale": scale, "variants": variants, "lead": lead_times(bp, pp)},
     }
+    if layout:
+        entry["printify"]["layout"] = [list(s) for s in layout]
+    if extra.get("logo_on"):
+        entry["logo_on"] = {c: extra["logo_on"] for c in colours}
     return entry, dropped
 
 
@@ -322,7 +373,8 @@ def build_edition(item, ed):
     listed = {v["id"] for v in (cat_v.get("variants", cat_v) if isinstance(cat_v, dict) else cat_v)}
     logos, dropped = {}, []
     for colour in item["colors"]:
-        lk = logo_for(dec, colour, hexes.get(colour) or [branding.item_hex(item, colour)], ed)
+        on = (item.get("logo_on") or {}).get(colour)          # a "Navy" mug is white where the logo goes
+        lk = logo_for(dec, colour, [on] if on else hexes.get(colour) or [branding.item_hex(item, colour)], ed)
         (logos.__setitem__(colour, lk) if lk else dropped.append(colour))
     if not logos:
         raise RuntimeError("%s: no colour takes a %s logo" % (item["id"], ed))
@@ -337,7 +389,8 @@ def build_edition(item, ed):
         groups.setdefault(logos[colour], []).append(vid)
         keep.append(vid)
     title = "%s (%s logo)" % (item["name"], ed)
-    st, prod = printify.create_product(product_body(title, item.get("desc") or item["name"], bp, pp, keep, groups, pos, scale))
+    st, prod = printify.create_product(product_body(title, item.get("desc") or item["name"], bp, pp, keep, groups, pos, scale,
+                                                    py.get("layout")))
     prod = must(st, prod, "product %s (%s)" % (item["id"], ed))
     # Printify's own mockup per colour = the storefront preview for this edition
     camera = next((p[8] for p in PICKS if p[0] == item["id"]), "front")
@@ -366,6 +419,41 @@ def build_edition(item, ed):
     if colours != item["colors"]:
         over["colors"] = colours                   # a colour this edition's logo can't be read on
     return over, dropped, gone
+
+
+def scenes(item):
+    """Printify's lifestyle pictures of an item as sold in the edition in force, for the gallery.
+    Printify hands them out only while a product is being created, so this creates a throwaway
+    product with exactly the item's colours, logo and placement, saves them and deletes it."""
+    want = (SWAG.get(item["id"]) or {}).get("scenes") or {}
+    it = branding.for_edition(item, branding.EDITION)
+    py = it["printify"]
+    groups = {}
+    for name, vid in py["variants"].items():
+        groups.setdefault(it["fixed_logo"][name.split("|")[0]], []).append(vid)
+    st, prod = printify.create_product(product_body(
+        "MMS TEST - scenes " + item["id"], "pictures only", py["blueprint_id"], py["print_provider_id"],
+        list(py["variants"].values()), groups, py["position"], py.get("scale", 1), py.get("layout")))
+    prod = must(st, prod, "scenes product %s" % item["id"])
+    made = []
+    try:
+        out = os.path.join(PROD_DIR, "views")
+        os.makedirs(out, exist_ok=True)
+        for colour in it["colors"]:
+            vids = {v for k, v in py["variants"].items() if k.startswith(colour + "|")}
+            for cam, view in want.items():
+                src = next((im["src"] for im in prod.get("images", []) if vids & set(im.get("variant_ids", []))
+                            and im["src"].endswith("camera_label=" + cam)), None)
+                if not src:
+                    print("%-7s %s: Printify sent no %s picture" % (item["id"], colour, cam)); continue
+                im = Image.open(BytesIO(requests.get(src + "&s=2048", timeout=90).content)).convert("RGB")
+                im.thumbnail((1200, 1200), Image.LANCZOS)
+                im.save(os.path.join(out, "%s__%s__%s__%s.jpg" % (item["id"], slug(colour), it["fixed_logo"][colour], view)),
+                        "JPEG", quality=86, optimize=True, progressive=True)
+                made.append("%s/%s" % (colour, view))
+    finally:
+        printify.delete_product(prod["id"])
+    return made
 
 
 def lead_times(bp, pp):
@@ -406,8 +494,7 @@ def save_entry(entry):
             break
     else:
         items.append(entry)
-    with open(CATALOG, "w", encoding="utf-8") as f:
-        json.dump(items, f, indent=2, ensure_ascii=False)
+    save_items(items)
 
 
 def vendor_text(raw):
@@ -418,6 +505,7 @@ def vendor_text(raw):
     t = re.sub(r"(?i)<\s*br\s*/?>|</\s*(p|div|li|h\d)\s*>", "\n", t)
     t = re.sub(r"<[^>]+>", "", t)
     t = _html.unescape(t).replace("\r", "")
+    t = re.sub(r"(?<=[a-z.])\.:(?=\S)", ".\n.:", t).replace("..\n.:", ".\n.:")   # a bullet glued to the text before it
     paras, specs = [], []
     for line in (l.strip() for l in t.split("\n")):
         if not line:
@@ -430,12 +518,14 @@ def vendor_text(raw):
     return paras, specs
 
 
-def descriptions():
-    """Replace every published item's description with the vendor's own."""
+def descriptions(only=None):
+    """Replace published items' descriptions with the vendor's own. Name the items to
+    do: a few others were corrected by hand (ev2 is sold in one size, ap22's name) and
+    doing everything would bring the vendor's wrong lines back."""
     import printful
-    items = json.load(open(CATALOG, encoding="utf-8"))
+    items = load_items()
     for it in items:
-        if not it.get("published"):
+        if not it.get("published") or (only and it["id"] not in only):
             continue
         raw = ""
         if it.get("printify"):
@@ -444,10 +534,14 @@ def descriptions():
         elif (it.get("printful") or {}).get("product_id"):
             st, d = printful._req("GET", "/products/%s" % it["printful"]["product_id"])
             raw = (((d or {}).get("result") or {}).get("product") or {}).get("description", "") if st == 200 else ""
+        for theirs, ours in (SWAG.get(it["id"]) or {}).get("text") or []:
+            if theirs not in raw:
+                print("%-7s vendor text changed, check: %s" % (it["id"], theirs[:60]))
+            raw = raw.replace(theirs, ours)
         paras, specs = vendor_text(raw)
         vname = ""
         if it.get("printify"):
-            vname = vendor_name((d or {}).get("brand"), (d or {}).get("title"))
+            vname = (SWAG.get(it["id"]) or {}).get("name") or vendor_name((d or {}).get("brand"), (d or {}).get("title"))
         elif (it.get("printful") or {}).get("product_id") and raw:
             pr = ((d or {}).get("result") or {}).get("product") or {}
             # Printful titles read "Unisex Staple T-Shirt | Bella + Canvas 3001"
@@ -461,8 +555,7 @@ def descriptions():
         it["specs"] = specs
         it["desc_source"] = "printify" if it.get("printify") else ("printful" if it.get("printful") else "")
         print("%-7s %d paragraph(s), %d spec(s)" % (it["id"], len(paras), len(specs)))
-    with open(CATALOG, "w", encoding="utf-8") as f:
-        json.dump(items, f, indent=2, ensure_ascii=False)
+    save_items(items)
 
 
 def main(argv):
@@ -498,6 +591,11 @@ def main(argv):
                 it["id"], it["name"][:40], len(over["fixed_logo"]), over["printify"]["product_id"],
                 ("   NOT in this edition (no logo reads): " + ", ".join(dropped)) if dropped else "",
                 ("   sold out at Printify: " + ", ".join(gone)) if gone else ""))
+    elif cmd == "scenes":
+        only = set(argv[1:])
+        for it in load_items():
+            if (SWAG.get(it["id"]) or {}).get("scenes") and it.get("published") and (not only or it["id"] in only):
+                print("%-7s %s" % (it["id"], ", ".join(scenes(it))))
     elif cmd == "leadtimes":
         items = load_items()
         for it in items:
@@ -514,15 +612,14 @@ def main(argv):
             time.sleep(0.3)
         save_items(items)
     elif cmd == "descriptions":
-        descriptions()
+        descriptions(set(argv[1:]))
     elif cmd == "retire":
-        items = json.load(open(CATALOG, encoding="utf-8"))
+        items = load_items()
         for it in items:
             if it["id"] in RETIRE and it.get("published"):
                 it["published"] = False
                 print("unpublished", it["id"], it["name"])
-        with open(CATALOG, "w", encoding="utf-8") as f:
-            json.dump(items, f, indent=2, ensure_ascii=False)
+        save_items(items)
     elif cmd == "cleanup":
         used = set()
         for it in json.load(open(CATALOG, encoding="utf-8")):

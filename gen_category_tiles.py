@@ -3,7 +3,7 @@ hub's front-page tiles (gen_swag_tile.py): MMS navy, a coloured glow, the red
 MMS mark, the category name in gold, and REAL product mockups from that
 category cut out and arranged over it.
 
-    python gen_category_tiles.py        -> assets/tiles/cat_<slug>.jpg
+    python gen_category_tiles.py [slug ...]   -> assets/tiles/cat_<slug>.jpg (all, or just these)
 
 Re-run after the catalog or its product photos change.
 """
@@ -30,9 +30,9 @@ CARD_STYLE = {"drinkware", "office", "giveaways"}
 CARDS = {1: [(720, 250, 300, -4)],
          2: [(640, 260, 270, -5), (850, 238, 250, 5)],
          3: [(590, 270, 240, -6), (770, 220, 230, 3), (918, 300, 210, -4)]}
-SKIP_FOR_TILE = {"ev15", "ev8"}       # pint glass, mouse pad: they don't read at tile size
+SKIP_FOR_TILE = {"ev19", "ev8"}       # can glass, mouse pad: they don't read at tile size
 # Items to feature on a tile, when the category's usual preview items are mostly white
-TILE_PICKS = {"giveaways": ["ev10", "ev13", "ev12"]}
+TILE_PICKS = {"giveaways": ["ev10", "ev13", "ev12"], "drinkware": ["ev20", "ev4", "ev22"]}
 
 
 def place_card(base, path, cx, cy, size, angle):
@@ -124,10 +124,12 @@ def build(cat, items):
     return dest, len(photos)
 
 
-def main():
+def main(only=()):
     pub = app._published()
     for cat in app._store_cats():
         slug = cat["slug"]
+        if only and slug not in only:
+            continue
         _s, _t, _g, cats, _b, prefer = next(c for c in app.STORE_CATS if c[0] == slug)
         items = [s for s in pub if s.get("category") in cats]
         prefer = TILE_PICKS.get(slug, prefer)
@@ -137,4 +139,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

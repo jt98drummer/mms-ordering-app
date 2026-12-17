@@ -176,8 +176,8 @@ function pkgHTML(p, choose, price){
   }).join('');
   const note=[p.basis,p.hint].filter(Boolean).join(' ');
   return '<div class="shipopts" role="radiogroup" aria-label="Shipping for the '+esc(p.vendor)+' package">'+
-    '<div class="lbl">Package from '+esc(p.vendor)+'</div>'+
-    '<div class="so-what">'+esc((p.names||[]).join(', '))+'</div>'+rows+
+    '<div class="lbl">'+((p.parcels||1)>1? p.parcels+' packages from '+esc(p.vendor) : 'Package from '+esc(p.vendor))+'</div>'+
+    '<div class="so-what">'+esc((p.names||[]).join(', '))+((p.parcels||1)>1? ' (from different print shops)' : '')+'</div>'+rows+
     (note? '<div class="fineprint" style="margin:6px 0 0">'+esc(note)+'</div>' : '')+'</div>';
 }
 function pkgsHTML(choose, price){ const q=sq(); return (q && q.packages)? q.packages.map(p=>pkgHTML(p,choose,price)).join('') : ''; }
@@ -256,9 +256,9 @@ function drawPkgNote(){
   const el=document.getElementById('pkgNote'); if(!el) return;
   const g=ogroups(), hasPrint=g.card.length||g.doc.length;
   let n=hasPrint?1:0;
-  if(g.swag.length){ if(!sq() || !sq().packages){ el.innerHTML=''; return; } n+=sq().packages.length; }
+  if(g.swag.length){ if(!sq() || !sq().packages){ el.innerHTML=''; return; } n+=sq().packages.reduce((a,p)=>a+(p.parcels||1),0); }
   el.innerHTML = n>1? '<div class="pkgnote"><b>Your order arrives in '+n+' separate packages.</b> Each is made and shipped '+
-    'by a different vendor, so each has its own shipping speed, tracking number and arrival date below.</div>' : '';
+    'by a different shop, so each has its own tracking number and can arrive on its own day.</div>' : '';
 }
 function drawTotal(){
   drawPkgNote();
@@ -278,18 +278,28 @@ function drawTotal(){
   if(g.swag.length && !sq()){ el.innerHTML=''; return; }
   if(g.swag.length && sq().stale){
     el.innerHTML='<div class="sumrow tot"><span>Order total</span><span class="sub" style="font-size:13px;font-weight:600">updating…</span></div>'; return; }
-  const t=(g.swag.length? sq().total : 0) + (printQ? printQ.items+printQ.shipping : 0);
+  const t=(g.swag.length? sq().total : 0) + (printQ? printQ.items+printQ.shipping+(printQ.tax||0) : 0);
+  // Gelato and Printify add sales tax after ordering: ours is an estimate (salestax.py),
+  // and the rare address we can't estimate for is said out loud, never left out quietly.
+  const late=(g.swag.length? (sq().untaxed||[]) : []).concat(printQ && printQ.tax==null? ['Gelato'] : []);
+  const guess=(printQ && printQ.tax) || (g.swag.length && (sq().parts||[]).some(p=>p.kind==='tax' && /estimated/.test(p.label)));
   el.innerHTML='<div class="sumrow tot"><span>Order total</span><span>'+money(t)+'</span></div>'+
-    '<div class="fineprint taxnote">What the vendors bill MMS: shipping and every fee included, and sales tax wherever '+
-    'the vendor quotes it up front. This is the total accounting\'s receipt shows.</div>';
+    '<div class="fineprint taxnote">What the vendors bill MMS: shipping, every fee'+(late.length? '' : ' and sales tax')+' included. '+
+    (late.length? '<b>'+esc(late.join(' and '))+' will add sales tax after the order is placed; it is not in this total.</b> ' : '')+
+    (guess? 'Estimated sales tax can be a few cents off; accounting\'s receipt shows the exact amount billed.'
+          : late.length? 'Accounting\'s receipt shows the exact amount billed.' : 'This is the total accounting\'s receipt shows.')+'</div>';
+}
+function drawPrintTax(){
+  const el=document.getElementById('printTax'); if(!el) return;
+  el.innerHTML=printQ && printQ.tax? '<div class="sumrow"><span>Sales tax (Gelato, estimated)</span><span>'+money(printQ.tax)+'</span></div>' : '';
 }
 function pickShip(uid){
   if(!printQ||!printQ.options) return;
   const o=printQ.options.find(x=>x.uid===uid); if(!o) return;
-  shipSel=uid; Object.assign(printQ,{shipping:o.price,method:o.carrier,method_uid:o.uid,method_label:o.label,
+  shipSel=uid; Object.assign(printQ,{shipping:o.price,tax:o.tax,method:o.carrier,method_uid:o.uid,method_label:o.label,
     delivery_min:o.delivery_min,delivery_max:o.delivery_max});
   document.querySelectorAll('.shipopt').forEach(l=>l.classList.toggle('sel', l.dataset.uid===uid));
-  drawTotal();
+  drawPrintTax(); drawTotal();
 }
 
 // Work-anniversary credit: pays for the ITEMS (catalog prices); MMS adds shipping + tax.
@@ -407,7 +417,8 @@ async function runQuote(){
         '<span class="so-main"><span class="so-t">'+esc(o.label)+' shipping</span>'+
         '<span class="so-d">'+(o.delivery_min?'Arrives '+fmtRange(o.delivery_min,o.delivery_max)+' &middot; ':'')+esc(o.carrier)+'</span></span>'+
         '<span class="so-p">'+money(o.price)+'</span></label>').join('')+
-      '<div class="fineprint" style="margin:6px 0 0">Gelato\'s own dates, including printing time.</div></div>';
+      '<div class="fineprint" style="margin:6px 0 0">Gelato\'s own dates, including printing time.</div></div><div id="printTax"></div>';
+    drawPrintTax();
   }catch(e){ printQ=null; }
   drawTotal();
 }

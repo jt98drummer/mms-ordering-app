@@ -830,6 +830,103 @@ check("a Gelato order record gives its tax", (gelato.tax({"receipts": [{"type": 
 (app._send, app._alert_ops, app._run_later, app.RECEIPT_POLL, app.RECEIPT_WAIT, printify.get_order,
  config.PRINTIFY_MODE, config.PRINTIFY_API_KEY, config.GELATO_MODE, app.budget.add_spend) = _saved
 
+print("\n=== SALES TAX IS IN THE CART, NOT A SURPRISE ON THE RECEIPT ===")
+# 2026-12-16: Gelato and Printify quote no sales tax, so a $130.97 cart would have billed
+# about $139. salestax.py works the rate out from Printful's own estimates for that ZIP.
+import salestax                                                       # noqa: E402
+STATES = {"IA": (0.07, 0.07, False), "MN": (0.09025, 0.0, True), "IL": (0.105, 0.105, True), "OR": (0.0, 0.0, False)}
+ESTS = []
+
+
+def fake_est(items, rcpt, **k):
+    """Printful's estimate, as it really behaves (checked live 2026-12-16)."""
+    ESTS.append(rcpt)
+    goods, clothing, taxed = STATES[rcpt["state_code"]]
+    v, n = items[0]["variant_id"], items[0]["quantity"]
+    sub, ship, r = (3.49 * n, 5.09 + (n - 1) * 0.99, goods) if v == salestax.COOLER else (10.37 * n, 5.35 + (n - 1), clothing)
+    tax = round(r * (sub + (ship if taxed and r else 0)), 2)
+    return 200, {"result": {"costs": {"shipping": ship, "tax": tax, "total": round(sub + ship + tax, 2)}}}
+
+
+_saved = (printful.estimate_costs, config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, config.PRINTIFY_MODE, config.PRINTIFY_API_KEY,
+          printify.shipping_rates, gelato.quote, config.GELATO_MODE, config.GELATO_API_KEY)
+at = lambda st, zip_: dict(SHIP, state=st, postCode=zip_)
+check("test mode asks no vendor about tax", (salestax.rates(at("IA", "50309")), ESTS), (None, []))
+printful.estimate_costs = fake_est
+config.PRINTFUL_MODE, config.PRINTFUL_API_KEY = "draft", "test-key"
+salestax._mem.clear()
+check("the rate is right where clothing or shipping is taxed differently",
+      [salestax.rates(at(s, z)) for s, z in (("IA", "50309"), ("MN", "55343"), ("IL", "60606"), ("OR", "97205"))],
+      [{"goods": 0.07, "clothing": 0.07, "shipping": False}, {"goods": 0.0902, "clothing": 0.0, "shipping": True},
+       {"goods": 0.105, "clothing": 0.105, "shipping": True}, {"goods": 0.0, "clothing": 0.0, "shipping": False}])
+check("it gives the two real bills to Des Moines to the cent (Printify $2.50, Gelato $0.77)",
+      (salestax.printify_tax(at("IA", "50309"), 0, 35.74, 5.79), salestax.gelato_tax(at("IA", "50309"), 4.93, 5.98)), (250, 77))
+n_est = len(ESTS)
+salestax._mem.clear()
+salestax.rates(at("IA", "50309"))
+check("a ZIP is worked out once and remembered, even after a restart", len(ESTS), n_est)
+check("the person's street is never sent for it", {e["address1"] for e in ESTS}, {"1 Main St"})
+
+config.PRINTIFY_MODE, config.PRINTIFY_API_KEY = "draft", "test-key"
+printify.shipping_rates = lambda lines, ship: ({"standard": 5.79, "priority": 14.39}, None)
+IASHIP = at("IA", "50309")
+tax_ = round(py_item * 0.07 + 1e-9, 2)
+q = c.post("/api/quote/swag", json={"items": [py_line], "ship": IASHIP, "payment": "company"}).get_json()
+check("the cart's Printify total has its sales tax in it, marked as an estimate",
+      (q["total"], [(p["label"], p["amount"]) for p in q["parts"] if p["kind"] == "tax"], q["untaxed"]),
+      (round(py_item + 5.79 + tax_, 2), [("Sales tax (Printify, estimated)", tax_)], []))
+
+two = [line_for(app.SWAG_BY_ID["mm1014"]), line_for(app.SWAG_BY_ID["ev20"])]
+q = c.post("/api/quote/swag", json={"items": two, "ship": IASHIP, "payment": "company"}).get_json()
+one = c.post("/api/quote/swag", json={"items": [two[0], line_for(app.SWAG_BY_ID["cs418"])], "ship": IASHIP, "payment": "company"}).get_json()
+check("a Printify polo + tumbler come from two print shops: the cart says two packages (two polos: one)",
+      ([p["parcels"] for p in q["packages"]], [p["parcels"] for p in one["packages"]]), ([2], [1]))
+check("...and so do the approval, the receipt and the Approvals page",
+      app._delivery_rows({"packages": app._order_packages(q["packages"])})[0]["what"].endswith("(in 2 separate packages)"), True)
+
+config.GELATO_MODE, config.GELATO_API_KEY = "draft", "test-key"
+gelato.quote = lambda *a, **k: (200, {"quotes": [{"products": [{"price": 4.93}], "shipmentMethods": [
+    {"shipmentMethodUid": "std", "name": "UPS", "type": "normal", "price": 5.98, "minDeliveryDays": 3, "maxDeliveryDays": 5},
+    {"shipmentMethodUid": "exp", "name": "UPS Air", "type": "express", "price": 20.0, "minDeliveryDays": 1, "maxDeliveryDays": 2}]}]})
+doc = {"type": "doc", "id": app.DOCS[0]["id"], "qty": 25} if hasattr(app, "DOCS") else {"type": "doc", "id": "doc2", "qty": 25}
+q = c.post("/api/quote/print", json={"items": [doc], "ship": IASHIP}).get_json()
+check("the print quote has Gelato's tax for EVERY shipping speed (it taxes shipping too)",
+      (q["tax"], q["total"], [(o["uid"], o["tax"]) for o in q["options"]]), (0.77, 11.68, [("std", 0.77), ("exp", 1.75)]))
+
+# From checkout to receipt: the vendor's own tax REPLACES the estimate, never adds to it.
+base = [{"desc": "Printing", "qty": "", "line": "$4.93"}, {"desc": "Shipping", "qty": "", "line": "$5.98"}]
+
+
+def billed(charged, tax, est=0.77, total=11.68):
+    o = {"payment": "company", "print_lines": [{"kind": "doc"}], "_total_usd": total, "total": app._money(total), "status": "placed",
+         "lines": base + [app._est_tax_line("Gelato", est)], "gelato_charged": charged, "gelato_tax": tax}
+    d = app._settle_actual(o)
+    return d, o["total"], [(l["desc"], l["line"]) for l in o["lines"][2:]], app._settle_actual(o)
+
+
+check("tax as estimated: same total, one tax line, no longer called estimated",
+      billed(11.68, 0.77), (0, "$11.68", [("Sales tax (Gelato)", "$0.77")], 0))
+check("tax a cent off: the receipt shows the vendor's cents, and nothing looks like an overcharge",
+      billed(11.69, 0.78), (0.01, "$11.69", [("Sales tax (Gelato)", "$0.78")], 0))
+check("the vendor charged no tax at all: the estimate comes off", billed(10.91, 0.0), (-0.77, "$10.91", [], 0))
+check("the vendor billed more than its tax explains: that part still gets its own line",
+      [x[1] for x in billed(12.18, 0.77)[2]], ["$0.77", "+$0.50"])
+check("not billed yet: the estimate stays, and says it is one",
+      billed(None, None), (0, "$11.68", [("Sales tax (Gelato, estimated)", "$0.77")], 0))
+
+printful.estimate_costs = lambda *a, **k: (500, {"error": "down"})
+salestax._mem.clear()
+NOSHIP = at("IA", "52240")
+q = c.post("/api/quote/swag", json={"items": [py_line], "ship": NOSHIP, "payment": "company"}).get_json()
+check("no rate available: the order isn't blocked, and the cart is told which vendor's tax is missing",
+      (q["ok"], q["total"], q["untaxed"]), (True, round(py_item + 5.79, 2), ["Printify"]))
+check("...the order says so too, and the real tax still replaces that line",
+      (app._est_tax_line("Gelato", None)["desc"], billed(11.68, 0.77, est=None, total=10.91)),
+      ("Sales tax (Gelato) - added after ordering, not in this total", (0.77, "$11.68", [("Sales tax (Gelato)", "$0.77")], 0)))
+salestax._mem.clear()
+(printful.estimate_costs, config.PRINTFUL_MODE, config.PRINTFUL_API_KEY, config.PRINTIFY_MODE, config.PRINTIFY_API_KEY,
+ printify.shipping_rates, gelato.quote, config.GELATO_MODE, config.GELATO_API_KEY) = _saved
+
 print("\n=== TIMES ARE MMS LOCAL TIME ===")
 check("an order number's UTC time shows as Central time",
       (app._when("PRNT-20261214-222228-087"), app._when("X-20260715-170000-001")),

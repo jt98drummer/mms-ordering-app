@@ -45,9 +45,9 @@ PZ = [s for s in app.SWAG if s.get("fulfillment") == "printify" and s.get("publi
 
 # =====================================================================
 print("\n=== EVERY PRINTIFY ITEM IS COMPLETE ===")
-check("the 15 launch picks are published", sorted(s["id"] for s in PZ),
+check("the 15 launch picks and the drinkware (2026-12-16) are published", sorted(s["id"] for s in PZ),
       sorted(["mm1014", "mm1020", "cs418", "mm1015", "s608", "lw960", "j763", "csv40", "csf630",
-              "st850", "j325", "mm7200", "csf635", "cs620", "aa9410"]))
+              "st850", "j325", "mm7200", "csf635", "cs620", "aa9410", "ev20", "ev21", "ev22"]))
 problems = []
 for s in PZ:
     spec, v = s["printify"], s["printify"].get("variants", {})
@@ -72,7 +72,7 @@ for s in PZ:
             problems.append((s["id"], "embroidery must use the script-only mark", col, lk))
         if lk not in branding.EDITIONS[branding.EDITION]:
             problems.append((s["id"], "logo from another edition", col, lk))
-        if branding.logo_contrast(col, lk, s["color_hex"][col]) < branding.min_contrast(lk):
+        if branding.logo_contrast(col, lk, branding.item_print_hex(s, col)) < branding.min_contrast(lk):
             problems.append((s["id"], "logo won't read", col, lk))
         if not (s.get("img_variants", {}).get(col) or {}).get(lk):
             problems.append((s["id"], "no preview", col))
@@ -90,6 +90,14 @@ check("the storefront offers ONE logo per colour (the one Printify prints)",
 check("Printful items never get the Printify-only white mark in their picker",
       any("icon_white" in opts for x in app.SWAG if x.get("fulfillment") == "printful"
           for opts in x["logo_by_color"].values()), False)
+check("a mug's logo is printed on its WHITE outside, whatever colour the mug is called",
+      [branding.item_print_hex(app.SWAG_BY_ID["ev22"], c_) for c_ in app.SWAG_BY_ID["ev22"]["colors"]], ["#ffffff"] * 3)
+check("...and on both sides, so it faces whoever holds it and whoever sits across",
+      [s_[0] for s_ in app.SWAG_BY_ID["ev22"]["printify"]["layout"]], [0.2, 0.8])
+check("drinkware is one price per size: no colour that costs more is sold at the lower price",
+      [(s_["id"], len(s_["sizes"])) for s_ in PZ if s_["category"] == "Drinkware"], [("ev20", 1), ("ev21", 1), ("ev22", 1)])
+check("the drinkware that cost over $25 delivered is gone",
+      [i for i in ("ev5", "ev6", "ev15", "ev17", "ev18") if app.SWAG_BY_ID[i].get("published")], [])
 check("replaced Printful apparel is unpublished",
       [i for i in ("ap1", "ap2", "ap8", "ap9", "ap12", "ap13", "ap14", "ap15", "ap17", "ap18", "ap19", "ap20")
        if app.SWAG_BY_ID[i].get("published")], [])

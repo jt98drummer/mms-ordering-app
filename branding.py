@@ -215,6 +215,13 @@ def item_hex(item, color):
     return ((item or {}).get("color_hex") or {}).get(color) or color_hex(color)
 
 
+def item_print_hex(item, color):
+    """What the logo is actually printed ON for this item + colour: the catalog's
+    `logo_on` when that isn't the colour's own shade (a "Navy" mug is white outside,
+    with a navy inside and handle), else the item's real shade."""
+    return ((item or {}).get("logo_on") or {}).get(color) or item_hex(item, color)
+
+
 def item_logo_options(item, color):
     """Logos a shopper may pick for this item + colour. A Printify item carries
     ONE logo per colour baked into its product (catalog `fixed_logo`), so that is

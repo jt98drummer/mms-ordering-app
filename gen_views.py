@@ -119,6 +119,13 @@ def _camera_of(item_id):
         return "front"
 
 
+def _extra_views(item_id):
+    """{Printify camera: gallery view} for an item: the garment views, or its own
+    list (gen_printify.SWAG) for swag, which has other cameras."""
+    import gen_printify
+    return gen_printify.SWAG[item_id].get("views", {}) if item_id in gen_printify.SWAG else PRINTIFY_VIEWS
+
+
 def _by_camera(prod, vids):
     out = {}
     for im in prod.get("images") or []:
@@ -157,7 +164,7 @@ def printify_item(raw):
             if os.path.exists(os.path.join(VAR_DIR, base + f)):
                 os.remove(os.path.join(VAR_DIR, base + f))
         made = ["main"]
-        for cam, view in PRINTIFY_VIEWS.items():
+        for cam, view in _extra_views(it["id"]).items():
             if cam in cams and cam != camera:
                 save_jpg(fetch(cams[cam]["src"] + "&s=2048"), os.path.join(VIEW_DIR, "%s__%s.jpg" % (base, view)), VIEW_PX)
                 made.append(view)

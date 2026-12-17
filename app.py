@@ -12,7 +12,7 @@ import os, json, csv, time, datetime, hmac, hashlib, re, secrets, math, threadin
 from flask import (Flask, render_template, request, jsonify, send_from_directory,
                    abort, Response, redirect, session)
 import config, gelato, printful, catalog, card_render, auth, graph, stripe_pay, branding, budget, popularity
-import anniversary, printify, card_profile
+import anniversary, printify, card_profile, salestax
 from card_engine import generate_card_pdf, pick_back
 import mail_design as md
 
@@ -39,9 +39,10 @@ _VAR_DIR = os.path.join(config.ASSET_DIR, "products", "variants")
 _VIEW_DIR = os.path.join(config.ASSET_DIR, "products", "views")
 _CHART_DIR = os.path.join(config.ASSET_DIR, "products", "sizecharts")
 VIEW_ORDER = ["closeup", "folded", "person", "left-front", "right-front", "left", "right",
-              "back", "details", "details-2", "details-3"]
+              "back", "opened", "scene", "details", "details-2", "details-3"]
 VIEW_LABELS = {"closeup": "Logo close-up", "folded": "Folded", "person": "Worn", "left-front": "Left front",
                "right-front": "Right front", "left": "Left side", "right": "Right side", "back": "Back",
+               "opened": "Lid open", "scene": "In use",
                "details": "Detail", "details-2": "Detail", "details-3": "Detail"}
 try:
     _VIEW_FILES = sorted(f for f in os.listdir(_VIEW_DIR) if f.endswith(".jpg"))
@@ -631,9 +632,10 @@ def _ops_message(o, what, detail, placed=False):
 
 
 _VENDOR_NAMES = {"printful": "Printful", "printify": "Printify", "gelato": "Gelato", "vendor": "vendor PO"}
-TAX_NOTE = ("Totals are what the vendors bill MMS: items, shipping and every fee, plus sales tax wherever "
-            "the vendor quotes it up front. If a vendor's final bill differs, the receipt shows its figure.")
-TOTAL_SUB = "shipping &amp; fees included"          # (HTML: the email blocks take markup)
+TAX_NOTE = ("Totals are what the vendors bill MMS: items, shipping, every fee and sales tax. Tax marked "
+            "\"estimated\" is worked out by the vendor once the order is placed; the receipt then shows "
+            "the exact amount billed.")
+TOTAL_SUB = "shipping, fees &amp; tax included"          # (HTML: the email blocks take markup)
 PAID_NOTE = ("This is the full amount charged to your card: the items, shipping, the vendor's sales tax "
              "and fees, and the card processing fee. MMS pays none of it.")
 
@@ -1380,19 +1382,22 @@ def _printify_speeds(its, rates):
 
 
 def _package(ch, its, opts, method, basis="", hint=""):
-    """One package of an order, as the cart, the approval and the receipt show it."""
+    """One vendor's shipment, as the cart, the approval and the receipt show it. parcels =
+    how many boxes it really is: Printify sends a tumbler and a polo from two different
+    print shops (and charges shipping for each), so that is two."""
     chosen = next((o for o in opts if o["id"] == method), None) or {}
+    parcels = len({_ship_group(SWAG_BY_ID.get(i.get("id"), {})) for i in its}) or 1
     return {"key": ch, "vendor": _VENDOR_NAMES.get(ch, ch), "names": _pkg_names(its),
             "units": sum(int(i.get("qty", 1)) for i in its), "options": opts,
             "method": method, "method_label": chosen.get("label") or "Standard", "price": chosen.get("price"),
             "min": chosen.get("min"), "max": chosen.get("max"), "estimated": bool(chosen.get("estimated")),
-            "basis": basis, "hint": hint}
+            "basis": basis, "hint": hint, "parcels": parcels}
 
 
 def _order_packages(packages):
     """The packages as kept on an order (no option lists)."""
     return [{k: p.get(k) for k in ("key", "vendor", "names", "units", "method", "method_label", "price",
-                                   "min", "max", "estimated", "basis")} for p in packages or []]
+                                   "min", "max", "estimated", "basis", "parcels")} for p in packages or []]
 
 
 def _print_package(print_lines, q):
@@ -1410,7 +1415,8 @@ def _delivery_rows(order, placed=True):
     rows = []
     for p in order.get("packages") or []:
         names = [n for n in p.get("names") or [] if n]
-        rows.append({"what": ", ".join(names) or order.get("store", ""), "vendor": p.get("vendor") or "",
+        boxes = " (in %d separate packages)" % p["parcels"] if (p.get("parcels") or 1) > 1 else ""
+        rows.append({"what": (", ".join(names) or order.get("store", "")) + boxes, "vendor": p.get("vendor") or "",
                      "speed": p.get("method_label") or "Standard",
                      "price": _money(p["price"]) if isinstance(p.get("price"), (int, float)) else "",
                      "when": _arrival_text(p, order.get("quoted_on"), placed),
@@ -1495,6 +1501,7 @@ def _swag_quote(ship, items, methods=None, strict=False, choice=True):
         groups.setdefault(SWAG_BY_ID.get(i.get("id"), {}).get("fulfillment", "vendor"), []).append(i)
     tot = {"items": 0, "shipping": 0, "setup": 0, "other": 0, "tax": 0}      # cents
     lines, exact, packages = [], True, []
+    est_tax, untaxed = {}, []                  # {vendor: our sales tax estimate}, vendors we couldn't estimate
     c = lambda x: int(round(_num(x) * 100))
     for ch in sorted(groups):
         its, name = groups[ch], _VENDOR_NAMES.get(ch, ch)
@@ -1546,6 +1553,14 @@ def _swag_quote(ship, items, methods=None, strict=False, choice=True):
                     return None, SHIP_GONE
             shipd = next(o["price"] for o in opts if o["id"] == method)
             part = {"items": goods, "shipping": c(shipd), "setup": 0, "other": 0, "tax": 0}
+            # Printify adds sales tax after ordering and quotes none: estimate it (salestax.py)
+            wear = sum(c(i["price"]) * int(i["qty"]) for i in its
+                       if SWAG_BY_ID.get(i.get("id"), {}).get("group") == "Apparel")
+            t = salestax.printify_tax(ship, (goods - wear) / 100.0, wear / 100.0, float(shipd))
+            if t is None:
+                untaxed.append(name)
+            elif t:
+                part["tax"], est_tax[name] = t, t / 100.0
         else:
             if strict and want != method:
                 return None, SHIP_GONE
@@ -1571,14 +1586,29 @@ def _swag_quote(ship, items, methods=None, strict=False, choice=True):
         if part["other"]:
             lines.append(("other", "Other fees (%s)" % name, part["other"]))
         if part["tax"]:
-            lines.append(("tax", "Sales tax (%s)" % name, part["tax"]))
+            lines.append(("tax", "Sales tax (%s%s)" % (name, ", estimated" if name in est_tax else ""), part["tax"]))
     out = [{"desc": "Items", "amount": tot["items"] / 100.0, "kind": "items"}]
     order = {"shipping": 0, "setup": 1, "other": 2, "tax": 3}
     out += [{"desc": d, "amount": a / 100.0, "kind": k} for k, d, a in sorted(lines, key=lambda x: order[x[0]])]
     q = {k: round(v / 100.0, 2) for k, v in tot.items()}
     q.update(total=round(sum(tot.values()) / 100.0, 2), exact=exact, lines=out, packages=packages,
-             ship_methods={p["key"]: p["method"] for p in packages})
+             ship_methods={p["key"]: p["method"] for p in packages}, est_tax=est_tax, untaxed=untaxed)
     return q, ""
+
+
+def _print_quote(oid, print_lines, ship, pick=None):
+    """Gelato's live quote for the cards + documents, plus our estimate of the sales tax
+    it will add (it quotes none): q["tax"], and "tax" on every shipping choice because
+    Gelato taxes shipping too. q["total"] is the whole bill; tax None = couldn't estimate."""
+    q = gelato.quote_summary(oid, _print_quote_products(print_lines), ship, pick=pick)
+    if not q.get("ok"):
+        return q
+    for o in q["options"]:
+        t = salestax.gelato_tax(ship, q["items"], o["price"])
+        o["tax"] = None if t is None else t / 100.0
+    q["tax"] = next((o["tax"] for o in q["options"] if o["uid"] == q["method_uid"]), None)
+    q["total"] = round(q["items"] + q["shipping"] + (q["tax"] or 0), 2)
+    return q
 
 
 def _live_vendor(ch):
@@ -1635,9 +1665,20 @@ def _refresh_bills(o):
             app.logger.exception("could not read %s's bill for %s", ch, o.get("oid"))
 
 
-def _unquoted_taxes(o):
-    """[(vendor, tax)] for sales tax a vendor adds that our checkout price didn't
-    include: Gelato and Printify quote none up front (Printful's estimate does)."""
+def _est_tax_line(vendor, amount):
+    """An order line for our sales tax estimate (None: we couldn't make one, and the total
+    doesn't have it). _settle_actual takes it off again when the vendor's own figure arrives."""
+    if amount is None:
+        return {"desc": "Sales tax (%s) - added after ordering, not in this total" % vendor, "qty": "",
+                "line": "not known yet", "kind": "tax_est", "vendor": vendor, "amount": 0}
+    return {"desc": "Sales tax (%s, estimated)" % vendor, "qty": "", "line": _money(amount),
+            "kind": "tax_est", "vendor": vendor, "amount": round(float(amount), 2)}
+
+
+def _late_taxes(o):
+    """[(vendor, tax)] for the vendors that add sales tax only after ordering, so our
+    checkout price had an estimate at most (Gelato, Printify; Printful quotes its own).
+    Includes a vendor that billed NO tax (0.0); leaves out one that hasn't said."""
     out = []
     if o.get("print_lines"):
         out.append(("Gelato", o.get("gelato_tax")))
@@ -1646,7 +1687,7 @@ def _unquoted_taxes(o):
         out.append(("Gelato", (o.get("gelato_result") or {}).get("tax")))
     if "printify" in chans:
         out.append(("Printify", (o.get("printify_result") or {}).get("tax")))
-    return [(v, round(float(t), 2)) for v, t in out if isinstance(t, (int, float)) and t >= 0.005]
+    return [(v, round(float(t), 2)) for v, t in out if isinstance(t, (int, float))]
 
 
 def _budget_true_up(o, diff):
@@ -1691,15 +1732,18 @@ def _settle_actual(o):
     o.setdefault("checkout_lines", list(o.get("lines") or []))
     o["vendor_billed"] = billed
     diff = round(billed - float(quoted), 2)
-    extra, left = [], diff
-    for vendor, tax in _unquoted_taxes(o):                 # named, so accounting can book it
-        extra.append({"desc": "Sales tax (%s)" % vendor, "qty": "", "line": _money(tax), "kind": "tax"})
-        left = round(left - tax, 2)
+    kept, extra, left = list(o["checkout_lines"]), [], diff
+    for vendor, tax in _late_taxes(o):                     # named, so accounting can book it
+        est = [l for l in kept if l.get("kind") == "tax_est" and l.get("vendor") == vendor]
+        kept = [l for l in kept if l not in est]           # the vendor's figure replaces our estimate
+        if tax >= 0.005:
+            extra.append({"desc": "Sales tax (%s)" % vendor, "qty": "", "line": _money(tax), "kind": "tax"})
+        left = round(left - tax + sum(float(l.get("amount") or 0) for l in est), 2)
     if abs(left) >= 0.01:
         extra.append({"desc": "Vendor's final bill was %s the price at checkout (%s)"
                               % ("above" if left > 0 else "below", o["checkout_total"]),
                       "qty": "", "line": ("+" if left > 0 else "-") + _money(abs(left))})
-    o["lines"] = list(o["checkout_lines"]) + extra
+    o["lines"] = kept + extra
     if abs(diff) >= 0.01:
         o["quoted_total"] = o["checkout_total"]
         o["total"], o["_total_usd"] = _money(billed), billed
@@ -2256,7 +2300,7 @@ STORE_CATS = [
     ("hats", "Hats", "Apparel", ["Headwear"],
      "The Richardson 112 trucker, caps and a knit beanie.", ["ap10", "ap21", "ap11"]),
     ("drinkware", "Drinkware", "Swag", ["Drinkware"],
-     "Insulated tumblers, bottles and a pint glass.", ["ev4", "ev18", "ev15"]),
+     "Tumblers, a sport bottle, a coffee mug and a can-shaped glass.", ["ev20", "ev22", "ev19"]),
     ("office", "Office & Bags", "Swag", ["Office", "Bags"],
      "A backpack, hardcover journal and mouse pad.", ["ev16", "ev7", "ev8"]),
     ("giveaways", "Event Giveaways", "Swag", ["Giveaways", "Events"],
@@ -2475,8 +2519,7 @@ def quote_print():
     print_lines, _swag, err = _split_cart(raw, u.get("role", config.DEFAULT_ROLE))
     if err:
         return jsonify(ok=False, error=err), 400
-    q = gelato.quote_summary(_oid("QPRN"), _print_quote_products(print_lines), ship,
-                             pick=body.get("ship_method"))
+    q = _print_quote(_oid("QPRN"), print_lines, ship, pick=body.get("ship_method"))
     return jsonify(dict(q, lines=len(print_lines),
                         units=sum(l["qty"] for l in print_lines)))
 
@@ -2513,7 +2556,7 @@ def quote_swag():
             return jsonify(ok=False, error="%s. Please remove it from your cart." % e), 409
         if not q:
             return jsonify(ok=False, error=why), 502
-        return jsonify(ok=True, total=q["total"], exact=q["exact"],
+        return jsonify(ok=True, total=q["total"], exact=q["exact"], untaxed=q["untaxed"],
                        parts=[{"label": l["desc"], "amount": l["amount"], "kind": l.get("kind")}
                               for l in q["lines"] if l["amount"]],
                        packages=q["packages"], ship_methods=q["ship_methods"])
@@ -2889,7 +2932,7 @@ def checkout_all():
     if print_lines:
         oid = _oid("PRNT")
         pick = body.get("ship_method") or None
-        q = gelato.quote_summary(oid + "-q", _print_quote_products(print_lines), ship, pick=pick)
+        q = _print_quote(oid + "-q", print_lines, ship, pick=pick)
         if pick and q.get("ok") and q.get("method_uid") != pick:
             # Never silently swap the shipping speed (or price) the orderer chose.
             return jsonify(ok=False, error="The shipping option you picked is no longer offered "
@@ -2900,6 +2943,8 @@ def checkout_all():
             lines.append({"desc": "Shipping - %s (%s)" % (q.get("method_label") or "Standard",
                                                          q.get("method") or "carrier"),
                           "qty": "", "line": _money(q["shipping"])})
+            if q["tax"] is None or q["tax"]:
+                lines.append(_est_tax_line("Gelato", q["tax"]))
         qty_total = sum(l["qty"] for l in print_lines)
         store = "Business Cards & Documents" if any(l["kind"] == "card" for l in print_lines) \
             and any(l["kind"] == "doc" for l in print_lines) else \
@@ -2952,8 +2997,11 @@ def checkout_all():
                   "qty": i["qty"], "line": _money(i["price"] * i["qty"])} for i in swag_items]
         if swag_q:                         # company money: the vendors' own figures
             total_val = swag_q["total"]
-            lines += [{"desc": l["desc"], "qty": "", "line": _money(l["amount"])}
+            est = {"Sales tax (%s, estimated)" % v: v for v in swag_q["est_tax"]}
+            lines += [_est_tax_line(est[l["desc"]], l["amount"]) if l["desc"] in est
+                      else {"desc": l["desc"], "qty": "", "line": _money(l["amount"])}
                       for l in swag_q["lines"] if l["amount"] or l["desc"] == "Items"]
+            lines += [_est_tax_line(v, None) for v in swag_q["untaxed"]]
         else:                              # own card: priced separately (_personal_charge)
             shipv = estimate_shipping(swag_items)
             total_val = round(goods + shipv, 2)

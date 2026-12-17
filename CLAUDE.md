@@ -2,7 +2,37 @@
 
 Handoff/context file for continuing this project in Claude Code. Keep it updated as things change.
 
-## 👉 START HERE — 2026-12-15: logo placement inside Printful's safe areas + product picture galleries
+## 👉 START HERE — 2026-12-16: cheaper drinkware + sales tax in the cart (pushed 2026-12-17; needs a Render Manual Deploy)
+
+Jayce: "every drinkware option is over $20 which is insane"; then "Swap the drinkware. Only swap the richardson
+truck hat if the one on printify also does embroidery and looks exactly the same".
+
+**Drinkware now** (one delivered to Des Moines, tax included): mug `ev22` $14.54 · sport bottle `ev21` $18.88 ·
+can glass `ev19` $19.28 · steel tumbler `ev20` $26.22 · straw tumbler `ev4` (unchanged). Unpublished: ev5, ev6, ev15,
+ev17, ev18 (in `gen_printify.RETIRE`).
+- ev20-ev22 are Printify, made by three DIFFERENT print shops (86 / 75 / 99; all apparel is 217), each in both logo
+  editions. `gen_printify.SWAG` holds what a non-garment needs: colours/sizes sold, `layout` (the mug's logo is on
+  BOTH sides: a centred one faces away from everyone), `logo_on` (a "Navy" mug is WHITE where the logo goes;
+  `branding.item_print_hex`), corrected vendor wording, extra pictures.
+- The store prices Printify items by SIZE only. Tumbler is white only (silver costs $1.74 more, black was sold out)
+  and the mug 11oz only (15oz ships for more). Adding a dearer colour needs per-colour prices first.
+- `gen_printify.py scenes` gets lifestyle pictures: Printify only returns them while a product is being created.
+  `gen_printify.py descriptions <ids>`: always name the ids, all = overwrites the hand-corrected ev2 / ap22.
+- ev19 (Printful 690) has a second variant with lid + straw ($12.43). The size "16 oz" is what selects the plain one.
+- **Richardson cap `ap10` stays on Printful.** Printify's embroidered one costs $20.46 ($25.15 delivered vs $29.84;
+  the $15.71 version is PRINTED). Same cap, size and position, but its preview thread is visibly lighter red on the
+  grey cap, and one product = one logo per colour, so the logo choice would go.
+
+**Sales tax (`salestax.py`):** Gelato and Printify quote no tax, so carts read low. The rate now comes from three
+read-only Printful cost estimates for the ZIP (city + ZIP only, kept 7 days in DATA_DIR/tax_rates.json; handles
+states that don't tax clothing or do tax shipping). Matches the two real bills to the cent. Lines say "estimated"
+(`kind: "tax_est"`) and `_settle_actual` REPLACES them with the vendor's own tax. No rate -> the order still goes and
+the cart names the vendor whose tax is missing. Printful's /tax/rates endpoint is gone (410). Unverified: whether
+Printify taxes shipping in states that do (only an Iowa bill exists), so that follows the state's rule.
+- The cart counts packages per print shop (`parcels`): a Printify polo + tumbler is two.
+- Sold out at Printify 2026-12-16 and removed: mm1015 Anchor Grey 2XL, s608 Dark Green/Navy 6XL.
+
+## 2026-12-15: logo placement inside Printful's safe areas + product picture galleries
 
 Jayce (2026-12-15): some logos were cut off or misplaced, the jacket/polo pictures were too small and blurry
 to read the logo, and he wants every picture the vendors have. Pushed to main 2026-12-16 together with the receipt fixes and hidden

@@ -268,7 +268,7 @@ tee_name = app.SWAG_BY_ID["ap3"]["name"]
 check("approval: the WHAT (each product, the card front + back) and the WHY (purpose, justification)",
       [x for x in (tee_name, "Logo: ", "Business cards: Sample Employee", "MMS IA-NE-IL LINE LIST",
                    "Business card: Sample Employee", "Back: IA / NE / Western IL line card",
-                   "Their justification", "Why you", "Combined total", "shipping &amp; fees included")
+                   "Their justification", "Why you", "Combined total", "shipping, fees &amp; tax included")
        if x not in ap["html"]], [])
 check("...a picture for every product plus the card's front and back (and the logo)", len(ap["images"]), 6)
 _href = ap["html"].replace("&amp;", "&")          # an href's & is written &amp; in HTML

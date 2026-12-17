@@ -891,7 +891,7 @@
     "price": 21.8,
     "decoration": "print",
     "fulfillment": "printful",
-    "published": true,
+    "published": false,
     "printful": {
       "decoration": "print",
       "product_id": 585,
@@ -960,7 +960,7 @@
     "price": 24.39,
     "decoration": "print",
     "fulfillment": "printful",
-    "published": true,
+    "published": false,
     "printful": {
       "decoration": "print",
       "product_id": 382,
@@ -1827,7 +1827,7 @@
     "price": 15.26,
     "decoration": "print",
     "fulfillment": "printful",
-    "published": true,
+    "published": false,
     "printful": {
       "decoration": "print",
       "product_id": 653,
@@ -1870,6 +1870,71 @@
             "height": 343,
             "top": 584,
             "left": 977
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "ev19",
+    "name": "Can-Shaped Glass (16 oz)",
+    "group": "Swag",
+    "category": "Drinkware",
+    "icon": "cup",
+    "colors": [
+      "Clear"
+    ],
+    "sizes": [
+      "16 oz"
+    ],
+    "price": 11.39,
+    "decoration": "print",
+    "fulfillment": "printful",
+    "published": true,
+    "printful": {
+      "decoration": "print",
+      "product_id": 690,
+      "color_map": {
+        "Clear": "Clear"
+      },
+      "print_style": "wrap",
+      "print_fill": 0.27,
+      "print_placement": "default",
+      "print_position": {
+        "area_width": 2809,
+        "area_height": 1118,
+        "width": 758,
+        "height": 246,
+        "top": 436,
+        "left": 1025
+      }
+    },
+    "price_by_size": {},
+    "image": "/asset/products/ev19.png",
+    "ship_first": 7.09,
+    "ship_addl": 2.0,
+    "desc_source": "printful",
+    "color_hex": {
+      "Clear": "#f8f8f8"
+    },
+    "desc": "Whether you enjoy drinking refreshing sodas, iced coffees, cocktails, or even fancy mocktails, this glass is a perfect choice. With its trendy design and the timeless appeal of glassware, it will become a staple for your beverages.",
+    "specs": [
+      "Glass material",
+      "Volume: 16 oz. (473 ml)",
+      "Size: 5.5″ × 3″ (14 cm × 7.6 cm)",
+      "Not dishwasher or microwave safe",
+      "Blank product sourced from China"
+    ],
+    "editions": {
+      "75th": {
+        "printful": {
+          "print_position": {
+            "area_width": 2809,
+            "area_height": 1118,
+            "width": 758,
+            "height": 283,
+            "top": 417,
+            "left": 1025
           }
         }
       }
@@ -2695,7 +2760,7 @@
     ],
     "decoration": "print",
     "fulfillment": "printful",
-    "published": true,
+    "published": false,
     "printful": {
       "decoration": "print",
       "product_id": 848,
@@ -2770,7 +2835,7 @@
     ],
     "decoration": "print",
     "fulfillment": "printful",
-    "published": true,
+    "published": false,
     "printful": {
       "decoration": "print",
       "product_id": 935,
@@ -3810,7 +3875,6 @@
         "Deep Black|XL": 184077,
         "Insignia Blue|XL": 184080,
         "Insignia Blue|2XL": 184089,
-        "Anchor Grey|2XL": 184094,
         "Deep Black|2XL": 184096,
         "Deep Black|3XL": 184106,
         "Insignia Blue|3XL": 184110,
@@ -3898,7 +3962,6 @@
             "Deep Black|XL": 184077,
             "Insignia Blue|XL": 184080,
             "Insignia Blue|2XL": 184089,
-            "Anchor Grey|2XL": 184094,
             "Deep Black|2XL": 184096,
             "Deep Black|3XL": 184106,
             "Insignia Blue|3XL": 184110,
@@ -4059,8 +4122,7 @@
         "XL",
         "2XL",
         "3XL",
-        "4XL",
-        "6XL"
+        "4XL"
       ],
       "Light Blue/Light Stone": [
         "XS",
@@ -4179,7 +4241,6 @@
         "Stone|5XL": 121375,
         "Black/Light Stone|6XL": 121380,
         "Court Green|6XL": 121383,
-        "Dark Green/Navy|6XL": 121384,
         "Navy/Light Stone|6XL": 121387,
         "Steel Grey/Light Stone|6XL": 121391,
         "Black/Light Stone|L": 121397,
@@ -4308,7 +4369,6 @@
             "Steel Grey/Light Stone|5XL": 121374,
             "Stone|5XL": 121375,
             "Court Green|6XL": 121383,
-            "Dark Green/Navy|6XL": 121384,
             "Steel Grey/Light Stone|6XL": 121391,
             "Clover Green|L": 121399,
             "Court Green|L": 121400,
@@ -6347,6 +6407,271 @@
             "White|XL": 272347,
             "White|M": 272348,
             "White|2XL": 272350
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "ev20",
+    "name": "Vagabond 20oz Tumbler",
+    "group": "Swag",
+    "category": "Drinkware",
+    "icon": "cup",
+    "specs": [
+      "Fits perfectly in car cup holder",
+      "Material: Stainless steel",
+      "Spill-resistant sliding lid with a rubber gasket to prevent leaks"
+    ],
+    "desc_source": "printify",
+    "colors": [
+      "White"
+    ],
+    "sizes": [
+      "20oz"
+    ],
+    "price": 17.32,
+    "price_by_size": {
+      "20oz": 17.32
+    },
+    "decoration": "print",
+    "fulfillment": "printify",
+    "image": "/asset/products/ev20.jpg",
+    "published": true,
+    "desc": "This tumbler is the best companion on road trips – it fits perfectly into car cup holders. The rubber gasket makes it spill-resistant on bumpier roads, and the double-wall insulation makes sure drinks stay at the right temperature until the next pit stop.\n\nPlease note: Colors on the product might appear less bright than in the picture. This tumbler is made with a digital inkjet printing technique that transfers designs line by line. This means that faint horizontal lines might be visible on the final product.",
+    "color_hex": {
+      "White": "#ffffff"
+    },
+    "fixed_logo": {
+      "White": "red_black"
+    },
+    "sizes_by_color": {
+      "White": [
+        "20oz"
+      ]
+    },
+    "ship_first": 7.29,
+    "ship_addl": 3.99,
+    "printify": {
+      "blueprint_id": 966,
+      "print_provider_id": 86,
+      "product_id": "6b2317129ab3f6422a0fd41d",
+      "position": "front",
+      "scale": 0.27,
+      "variants": {
+        "White|20oz": 148422
+      },
+      "lead": {
+        "production_days": 2.6,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
+      }
+    },
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "White": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b2317275c449dfa7000d824",
+          "variants": {
+            "White|20oz": 148422
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "ev21",
+    "name": "Kensington Tritan Sport Bottle, 20oz",
+    "group": "Swag",
+    "category": "Drinkware",
+    "icon": "cup",
+    "specs": [
+      "One size: 20oz (0.6l)",
+      "Material: single-wall durable Tritan plastic",
+      "Screw-on spill resistant lid with straw",
+      "Shatter, stain and odor resistant",
+      "Carabiner hook friendly",
+      "Lightweight",
+      "BPA Free"
+    ],
+    "desc_source": "printify",
+    "colors": [
+      "Clear"
+    ],
+    "sizes": [
+      "20oz"
+    ],
+    "price": 11.49,
+    "price_by_size": {
+      "20oz": 11.49
+    },
+    "decoration": "print",
+    "fulfillment": "printify",
+    "image": "/asset/products/ev21.jpg",
+    "published": true,
+    "desc": "The personalized Tritan™ sport water bottle is here to keep you hydrated in style. Embark on adventures or conquer city life with this customizable, BPA-Free water bottle that is made with robust Tritan™ material. Attach it effortlessly on any backpack thanks to its smart carabiner hook and enjoy an accident-free experience with the screw-on, spill-resistant lid and straw.",
+    "color_hex": {
+      "Clear": "#f8f8f8"
+    },
+    "fixed_logo": {
+      "Clear": "red_black"
+    },
+    "sizes_by_color": {
+      "Clear": [
+        "20oz"
+      ]
+    },
+    "ship_first": 6.19,
+    "ship_addl": 2.49,
+    "printify": {
+      "blueprint_id": 614,
+      "print_provider_id": 75,
+      "product_id": "6b231717ba92b4d75a0ab89f",
+      "position": "front",
+      "scale": 0.27,
+      "variants": {
+        "Clear|20oz": 72253
+      },
+      "lead": {
+        "production_days": 2.6,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
+      }
+    },
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Clear": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b23172c789222f4e3083061",
+          "variants": {
+            "Clear|20oz": 72253
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "ev22",
+    "name": "Accent Coffee Mug, 11oz",
+    "group": "Swag",
+    "category": "Drinkware",
+    "icon": "cup",
+    "specs": [
+      "Material: white ceramic with colored interior and handle",
+      "Size: 11oz (0.33 l)",
+      "Choose from multiple interior and handle colors",
+      "C-shaped handle",
+      "Glossy finish",
+      "Eye-catching color contrast",
+      "Lead and BPA-free"
+    ],
+    "desc_source": "printify",
+    "colors": [
+      "Navy",
+      "Black",
+      "Red"
+    ],
+    "sizes": [
+      "11oz"
+    ],
+    "price": 6.4,
+    "price_by_size": {
+      "11oz": 6.4
+    },
+    "decoration": "print",
+    "fulfillment": "printify",
+    "image": "/asset/products/ev22.jpg",
+    "published": true,
+    "desc": "Meet your next favorite morning companion, the accented ceramic mug. This mug brings the perfect blend of style and functionality to elevate your coffee or tea ritual. This 11oz (0.33 l) mug offers ample space for your favorite brew. Made with white ceramic and sporting a sleek glossy finish with eye-catching contrast, this mug is a bliss both to use and to look at. The ergonomic C-shaped handle provides a comfortable grip, while the lead and BPA-free construction guarantee peace of mind with every sip.",
+    "color_hex": {
+      "Navy": "#262F4C",
+      "Black": "#000000",
+      "Red": "#CC141B"
+    },
+    "fixed_logo": {
+      "Navy": "red_black",
+      "Black": "red_black",
+      "Red": "red_black"
+    },
+    "sizes_by_color": {
+      "Navy": [
+        "11oz"
+      ],
+      "Black": [
+        "11oz"
+      ],
+      "Red": [
+        "11oz"
+      ]
+    },
+    "ship_first": 7.29,
+    "ship_addl": 3.09,
+    "printify": {
+      "blueprint_id": 635,
+      "print_provider_id": 99,
+      "product_id": "6b23171c203e9843940d0346",
+      "position": "front",
+      "scale": 0.31,
+      "variants": {
+        "Black|11oz": 72180,
+        "Navy|11oz": 72182,
+        "Red|11oz": 72184
+      },
+      "lead": {
+        "production_days": 1.3,
+        "ship_within_days": 10,
+        "transit_days": {
+          "standard": [
+            2,
+            5
+          ]
+        }
+      },
+      "layout": [
+        [
+          0.2,
+          0.5,
+          0.31
+        ],
+        [
+          0.8,
+          0.5,
+          0.31
+        ]
+      ]
+    },
+    "logo_on": {
+      "Navy": "#ffffff",
+      "Black": "#ffffff",
+      "Red": "#ffffff"
+    },
+    "editions": {
+      "75th": {
+        "fixed_logo": {
+          "Navy": "mms75_red_black",
+          "Black": "mms75_red_black",
+          "Red": "mms75_red_black"
+        },
+        "printify": {
+          "product_id": "6b2317309d57cfdb440b85b7",
+          "variants": {
+            "Black|11oz": 72180,
+            "Navy|11oz": 72182,
+            "Red|11oz": 72184
           }
         }
       }
